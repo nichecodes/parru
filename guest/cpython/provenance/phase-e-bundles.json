@@ -1,0 +1,26 @@
+{
+  "schema": "parru.phase-e.bundle-sources.v1",
+  "sources": {
+    "sqlite": {
+      "archive": "sqlite-amalgamation-3550000.zip",
+      "sha256": "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782",
+      "size_bytes": 3076745,
+      "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+      "version": "3.55.0"
+    },
+    "parru-linalg": {
+      "sha256": "4d11e5418d73d7e0a22a009b03967d853a974f331e36a00174bacc0b8143253e",
+      "source": "guest/bundles/linalg/parru_linalg_kernel.c",
+      "version": "0.0.2"
+    },
+    "zlib": {
+      "archive": "zlib-1.4.tar.gz",
+      "sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+      "size_bytes": 1507140,
+      "url": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
+      "version": "1.4"
+    }
+  },
+  "sysroot_archive_sha256": "a21d6ec0a9412fc1a458b216199de725e052d3849c4fdcf7a32e1963059f927c",
+  "updated_at_utc": "2026-12-28T23:50:20Z"
+}

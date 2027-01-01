@@ -1,0 +1,1498 @@
+{
+  "schema": "parru.dylink-packages.v1",
+  "built_at_utc": "2026-12-28T23:53:13Z",
+  "compiler": "Ubuntu clang version 24.0.0 (++20261219082410+f11cb31a3155-1~exp1~20261219202423.2003)",
+  "rust_toolchain": "nightly-2026-12-18",
+  "cpython_version": "3.15.3",
+  "default_variant": "scalar",
+  "main_guest": {
+    "path": "target/wasm64-guest/parru-cpython-dyn.wasm",
+    "size_bytes": 14648990,
+    "sha256": "18538f1f08e18ba591d77f6dc29be689655ee5eaf1d359fd510cd58070ab64da",
+    "binary_kind": "component",
+    "world": "parru:l4/kernel-world@0.3.0",
+    "embedded_core_sha256": "dfb188500e4dcd5e3b628de92f8093162bdf2c0bcd3dc0975059f86077b9a711",
+    "export_count": 5108,
+    "isa_extensions": [],
+    "continuation_instrumented": false
+  },
+  "variants": {
+    "scalar": {
+      "markupsafe": {
+        "name": "markupsafe",
+        "version": "3.0.4",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_markupsafe_scalar.wasm",
+        "wasm_size_bytes": 3592,
+        "wasm_sha256": "9a25e9ab92dc40e1c9b9be96557bac7983500048956dc9d1b031b07f3cc58eb6",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "markupsafe._speedups",
+            "PyInit__speedups"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-markupsafe-site.zip",
+          "mount_path": "/lib/site-packages/parru-markupsafe-site.zip",
+          "size_bytes": 15966,
+          "sha256": "b47d8f0fce64841a7f09909070fa1e642c1d0255b00855b6ce12f3cf5ddba4db",
+          "py_files": 2,
+          "data_files": 3
+        },
+        "import_count": 8,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "regex": {
+        "name": "regex",
+        "version": "2026.12.23",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_regex_scalar.wasm",
+        "wasm_size_bytes": 770398,
+        "wasm_sha256": "0337952a67d8aea5b91623df68904e5bd39a16bfbed441661508efa9c0425c33",
+        "isa_extensions": [],
+        "depends": [],
+        "extensions": [
+          [
+            "regex._regex",
+            "PyInit__regex"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-regex-site.zip",
+          "mount_path": "/lib/site-packages/parru-regex-site.zip",
+          "size_bytes": 128102,
+          "sha256": "7ab8afa31486d10b5e40494b961c95b31acb544961f97030d46865c6ad5340a2",
+          "py_files": 3,
+          "data_files": 1
+        },
+        "import_count": 118,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "msgpack": {
+        "name": "msgpack",
+        "version": "1.2.4",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_msgpack_scalar.wasm",
+        "wasm_size_bytes": 177234,
+        "wasm_sha256": "b4e69197619963bcc56962769c3a468bf78f10a99f2dfa797bdf1b10c1c796ff",
+        "isa_extensions": [],
+        "depends": [],
+        "extensions": [
+          [
+            "msgpack._cmsgpack",
+            "PyInit__cmsgpack"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-msgpack-site.zip",
+          "mount_path": "/lib/site-packages/parru-msgpack-site.zip",
+          "size_bytes": 33105,
+          "sha256": "77097ae9f4492df1bba130147af6aa3342a627d30bdd51fcb9afe84fc24ca3d0",
+          "py_files": 4,
+          "data_files": 1
+        },
+        "import_count": 216,
+        "export_count": 3,
+        "lang": "c+cython"
+      },
+      "google_crc32c": {
+        "name": "google_crc32c",
+        "version": "1.9.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_google_crc32c_scalar.wasm",
+        "wasm_size_bytes": 3801,
+        "wasm_sha256": "9d1c035a4b1ce38893efb4920d5c8aa04692635f81ff070266e36615ed210e5d",
+        "isa_extensions": [],
+        "depends": [],
+        "extensions": [
+          [
+            "google_crc32c._crc32c",
+            "PyInit__crc32c"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-google_crc32c-site.zip",
+          "mount_path": "/lib/site-packages/parru-google_crc32c-site.zip",
+          "size_bytes": 16596,
+          "sha256": "ed8c0363316ec7c3cfa05763127b56622fa2852bab2c3e50233d5f1459e896e2",
+          "py_files": 5,
+          "data_files": 2
+        },
+        "import_count": 14,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "brotli": {
+        "name": "brotli",
+        "version": "1.2.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_brotli_scalar.wasm",
+        "wasm_size_bytes": 809304,
+        "wasm_sha256": "c63baaae6fb376e4d1db6063c281b147b926cbc7337211b57f801149d66055bd",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "_brotli",
+            "PyInit__brotli"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-brotli-site.zip",
+          "mount_path": "/lib/site-packages/parru-brotli-site.zip",
+          "size_bytes": 2272,
+          "sha256": "96a51f92965955a8014521362898963b53bb05059532ad8420b01ec8afa06be1",
+          "py_files": 1,
+          "data_files": 1
+        },
+        "import_count": 40,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "msgspec": {
+        "name": "msgspec",
+        "version": "0.23.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_msgspec_scalar.wasm",
+        "wasm_size_bytes": 401885,
+        "wasm_sha256": "02b4557110b29f445b82958a26979826521aa6f6992d6c86d67cf6e54d696610",
+        "isa_extensions": [],
+        "depends": [],
+        "extensions": [
+          [
+            "msgspec._core",
+            "PyInit__core"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-msgspec-site.zip",
+          "mount_path": "/lib/site-packages/parru-msgspec-site.zip",
+          "size_bytes": 78607,
+          "sha256": "4cf26a8899daa7ec26353d54d5d240d73398624054d7d34feecfae2e9d8098f9",
+          "py_files": 11,
+          "data_files": 7
+        },
+        "import_count": 206,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "tornado": {
+        "name": "tornado",
+        "version": "6.6.2",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_tornado_scalar.wasm",
+        "wasm_size_bytes": 2072,
+        "wasm_sha256": "182fa2761000bad370550f0ade007cb9aa36eb93fa2b9fdbe8ab3e922e7698a5",
+        "isa_extensions": [],
+        "depends": [],
+        "extensions": [
+          [
+            "tornado.speedups",
+            "PyInit_speedups"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-tornado-site.zip",
+          "mount_path": "/lib/site-packages/parru-tornado-site.zip",
+          "size_bytes": 1577674,
+          "sha256": "c63595fb0ad8800c997f22415c6987dcb3369f5797301c9d6dd2f729675de628",
+          "py_files": 76,
+          "data_files": 7
+        },
+        "import_count": 11,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "pyyaml": {
+        "name": "pyyaml",
+        "version": "6.0.5",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_pyyaml_scalar.wasm",
+        "wasm_size_bytes": 334389,
+        "wasm_sha256": "08e63d1c3cda77b7e0c4b186bd3252d59ce7f9e013412039644eb383800262cc",
+        "isa_extensions": [],
+        "depends": [],
+        "extensions": [
+          [
+            "yaml._yaml",
+            "PyInit__yaml"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-pyyaml-site.zip",
+          "mount_path": "/lib/site-packages/parru-pyyaml-site.zip",
+          "size_bytes": 136309,
+          "sha256": "2dbb0de3701db0bbd3dd61dc028962a211532a48f2f28c80bfbaa039ddfffbb9",
+          "py_files": 17,
+          "data_files": 1
+        },
+        "import_count": 190,
+        "export_count": 3,
+        "lang": "c+cython"
+      },
+      "cffi": {
+        "name": "cffi",
+        "version": "2.1.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_cffi_scalar.wasm",
+        "wasm_size_bytes": 182031,
+        "wasm_sha256": "a9c93415b2934d06065d9204f9292c5f13ab9df36bcb74122940d22dba3dcad5",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [
+          "pycparser"
+        ],
+        "extensions": [
+          [
+            "_cffi_backend",
+            "PyInit__cffi_backend"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-cffi-site.zip",
+          "mount_path": "/lib/site-packages/parru-cffi-site.zip",
+          "size_bytes": 275419,
+          "sha256": "ab6b93caec90ae828453d598234c166940f59a109fd344569457a9a2d4c59c1e",
+          "py_files": 20,
+          "data_files": 1
+        },
+        "import_count": 235,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "bcrypt": {
+        "name": "bcrypt",
+        "version": "5.1.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_bcrypt_scalar.wasm",
+        "wasm_size_bytes": 1229788,
+        "wasm_sha256": "17f9572f76f2a0a5c0b6b784d4cec4d72d5a4a2d05df5eb540eeb95a4a5430ec",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "bcrypt._bcrypt",
+            "PyInit__bcrypt"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-bcrypt-site.zip",
+          "mount_path": "/lib/site-packages/parru-bcrypt-site.zip",
+          "size_bytes": 1689,
+          "sha256": "624327747fd166f3fd1ef3646f9a0243e05ed21d1b7067f0a459a23f914a2fb4",
+          "py_files": 1,
+          "data_files": 3
+        },
+        "import_count": 224,
+        "export_count": 1673,
+        "lang": "rust+pyo3"
+      },
+      "jiter": {
+        "name": "jiter",
+        "version": "0.21.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_jiter_scalar.wasm",
+        "wasm_size_bytes": 1842983,
+        "wasm_sha256": "c375911d903848dc5a52d5dde66e123e973a546df4e4f24a24317c7d3065ba65",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "jiter",
+            "PyInit_jiter"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-jiter-site.zip",
+          "mount_path": "/lib/site-packages/parru-jiter-site.zip",
+          "size_bytes": 2380,
+          "sha256": "6a5cace98ba8cefadcfcb37edb888a59d79e2609c13f287fe84e8700adef2909",
+          "py_files": 0,
+          "data_files": 2
+        },
+        "import_count": 261,
+        "export_count": 1888,
+        "lang": "rust+pyo3"
+      },
+      "pydantic_core": {
+        "name": "pydantic_core",
+        "version": "2.50.5",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_pydantic_core_scalar.wasm",
+        "wasm_size_bytes": 9484059,
+        "wasm_sha256": "206be035dec06516d63316e10db0a2d459a6663053c0091a82c0d442ae549713",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [
+          "typing-extensions>=4.12.2"
+        ],
+        "extensions": [
+          [
+            "pydantic_core._pydantic_core",
+            "PyInit__pydantic_core"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-pydantic_core-site.zip",
+          "mount_path": "/lib/site-packages/parru-pydantic_core-site.zip",
+          "size_bytes": 90864,
+          "sha256": "3d72486de02cb0d47c80ebc092c7cb0a2e52b571d958770e8c5e194e232d5bfc",
+          "py_files": 2,
+          "data_files": 4
+        },
+        "import_count": 285,
+        "export_count": 4787,
+        "lang": "rust+pyo3"
+      },
+      "tiktoken": {
+        "name": "tiktoken",
+        "version": "0.14.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_tiktoken_scalar.wasm",
+        "wasm_size_bytes": 3423015,
+        "wasm_sha256": "14914d612a08ad5800d157910013a5ebe9d4ca925104a186dc2fab9c863cbf6a",
+        "isa_extensions": [],
+        "depends": [
+          "regex"
+        ],
+        "requires_dist": [
+          "regex>=2022.1.18",
+          "requests>=2.26.0"
+        ],
+        "extensions": [
+          [
+            "tiktoken._tiktoken",
+            "PyInit__tiktoken"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-tiktoken-site.zip",
+          "mount_path": "/lib/site-packages/parru-tiktoken-site.zip",
+          "size_bytes": 44163,
+          "sha256": "63655b879e8eca499a7c6b715bb73987ba063b5d506fa8ef19d00863c3a13035",
+          "py_files": 7,
+          "data_files": 2
+        },
+        "import_count": 269,
+        "export_count": 2415,
+        "lang": "rust+pyo3"
+      },
+      "rpds_py": {
+        "name": "rpds_py",
+        "version": "2026.9.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_rpds_py_scalar.wasm",
+        "wasm_size_bytes": 1439374,
+        "wasm_sha256": "f257a143e36d1965abd581c396be59ea0c33dc5aa57e4edfe526865c8288082a",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "rpds",
+            "PyInit_rpds"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-rpds_py-site.zip",
+          "mount_path": "/lib/site-packages/parru-rpds_py-site.zip",
+          "size_bytes": 895,
+          "sha256": "f60a40ea7c97a2d42c45ec34700e41a91087cb39e9ce416457ae6be066462071",
+          "py_files": 0,
+          "data_files": 2
+        },
+        "import_count": 272,
+        "export_count": 1860,
+        "lang": "rust+pyo3"
+      },
+      "cbor2": {
+        "name": "cbor2",
+        "version": "6.3.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_cbor2_scalar.wasm",
+        "wasm_size_bytes": 2295421,
+        "wasm_sha256": "8990114cee2c9241d91f795de8cff80423e7179e4272bb9771ba95496147d32b",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "cbor2._cbor2",
+            "PyInit__cbor2"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-cbor2-site.zip",
+          "mount_path": "/lib/site-packages/parru-cbor2-site.zip",
+          "size_bytes": 13865,
+          "sha256": "d6d59811cd0436285df8ddeaa34cb93a367360c395200ef8d2e0bc5688a1ae95",
+          "py_files": 2,
+          "data_files": 3
+        },
+        "import_count": 270,
+        "export_count": 2588,
+        "lang": "rust+pyo3"
+      },
+      "orjson": {
+        "name": "orjson",
+        "version": "3.13.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_orjson_scalar.wasm",
+        "wasm_size_bytes": 1003893,
+        "wasm_sha256": "abe0f3b64c1fd3e335ffc6f9a741cecc3efc71ece2a63af32229d3d270fb8088",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "orjson.orjson",
+            "PyInit_orjson"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-orjson-site.zip",
+          "mount_path": "/lib/site-packages/parru-orjson-site.zip",
+          "size_bytes": 1977,
+          "sha256": "971e4edcf905c6fa9cb6e9a7b78a999f8e12636ea6de3089968ee8f7160b2871",
+          "py_files": 1,
+          "data_files": 3
+        },
+        "import_count": 77,
+        "export_count": 1149,
+        "lang": "rust+pyo3"
+      },
+      "cryptography": {
+        "name": "cryptography",
+        "version": "51.0.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_cryptography_scalar.wasm",
+        "wasm_size_bytes": 10793566,
+        "wasm_sha256": "55f1c0f57205e63ba779743e86b51641a86693f16a0c9b14052dd0dcad845507",
+        "isa_extensions": [],
+        "depends": [
+          "cffi"
+        ],
+        "requires_dist": [
+          "cffi>=2.0.0"
+        ],
+        "extensions": [
+          [
+            "cryptography.hazmat.bindings._rust",
+            "PyInit__rust"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-cryptography-site.zip",
+          "mount_path": "/lib/site-packages/parru-cryptography-site.zip",
+          "size_bytes": 392124,
+          "sha256": "141c05954d4337a5b1ddfd75561f46bdc6c9b042b9e0d21fc0c81bd7976bd94c",
+          "py_files": 78,
+          "data_files": 35
+        },
+        "import_count": 288,
+        "export_count": 5077,
+        "lang": "rust+pyo3"
+      },
+      "ijson": {
+        "name": "ijson",
+        "version": "3.6.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_ijson_scalar.wasm",
+        "wasm_size_bytes": 70353,
+        "wasm_sha256": "ea7a8b97ace5ed0736f4482aef23833045f1b7fe690b545c6b5558bed30063bf",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "ijson.backends._yajl2",
+            "PyInit__yajl2"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-ijson-site.zip",
+          "mount_path": "/lib/site-packages/parru-ijson-site.zip",
+          "size_bytes": 68762,
+          "sha256": "8ac2137a1e39f1df18f1af3dae2c661d90a91ede0d94d77dd4b02b40c51553d3",
+          "py_files": 16,
+          "data_files": 1
+        },
+        "import_count": 94,
+        "export_count": 31,
+        "lang": "c"
+      },
+      "hiredis": {
+        "name": "hiredis",
+        "version": "3.5.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_hiredis_scalar.wasm",
+        "wasm_size_bytes": 52939,
+        "wasm_sha256": "3bfa2b2c950e89da1dc805aff529260cbcae36e7ab51d125b65b13c437fb9c2e",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "hiredis.hiredis",
+            "PyInit_hiredis"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-hiredis-site.zip",
+          "mount_path": "/lib/site-packages/parru-hiredis-site.zip",
+          "size_bytes": 1909,
+          "sha256": "aeec13942a203567cde6048a9b74b973bd8ec86062136db98313abf3dbc7415d",
+          "py_files": 2,
+          "data_files": 3
+        },
+        "import_count": 75,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "argon2_cffi_bindings": {
+        "name": "argon2_cffi_bindings",
+        "version": "26.2.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_argon2_cffi_bindings_scalar.wasm",
+        "wasm_size_bytes": 38593,
+        "wasm_sha256": "c5d4adc24f0ff4b9866b507abff3a81b2939bb5eb4138aae4075d66b9ddb4dcf",
+        "isa_extensions": [],
+        "depends": [
+          "cffi"
+        ],
+        "requires_dist": [
+          "cffi>=1.0.1"
+        ],
+        "extensions": [
+          [
+            "_argon2_cffi_bindings._ffi",
+            "PyInit__ffi"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-argon2_cffi_bindings-site.zip",
+          "mount_path": "/lib/site-packages/parru-argon2_cffi_bindings-site.zip",
+          "size_bytes": 2099,
+          "sha256": "a1f2e7778571d0bd65ff9ea2417aa722af1d1a978e3774b3695706bc347d3c7d",
+          "py_files": 1,
+          "data_files": 2
+        },
+        "import_count": 25,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "time_machine": {
+        "name": "time_machine",
+        "version": "3.6.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_time_machine_scalar.wasm",
+        "wasm_size_bytes": 18496,
+        "wasm_sha256": "2d1f7d8d246299df6c3477d1f0bdf125d697c691b62ba3a3ff2f66814f05e240",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [
+          "python-dateutil"
+        ],
+        "extensions": [
+          [
+            "_time_machine",
+            "PyInit__time_machine"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-time_machine-site.zip",
+          "mount_path": "/lib/site-packages/parru-time_machine-site.zip",
+          "size_bytes": 68031,
+          "sha256": "110ad5b0d3915d44a084b72c3d822ba83ccc0c883fae4c4f9d59866d4e1a031b",
+          "py_files": 3,
+          "data_files": 2
+        },
+        "import_count": 39,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "pynacl": {
+        "name": "pynacl",
+        "version": "1.6.2",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_pynacl_scalar.wasm",
+        "wasm_size_bytes": 398769,
+        "wasm_sha256": "cd5c7c113445471b46fad1ea6087392e2057fae0d53ee8cf9ab55b12bf9cb9b6",
+        "isa_extensions": [],
+        "depends": [
+          "cffi"
+        ],
+        "requires_dist": [
+          "cffi>=1.4.1"
+        ],
+        "extensions": [
+          [
+            "nacl._sodium",
+            "PyInit__sodium"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-pynacl-site.zip",
+          "mount_path": "/lib/site-packages/parru-pynacl-site.zip",
+          "size_bytes": 154259,
+          "sha256": "345fa575543a9d4b945efdc546a7e0d034ace5b6620f88c2f1eb7f00493ab68b",
+          "py_files": 30,
+          "data_files": 2
+        },
+        "import_count": 31,
+        "export_count": 3,
+        "lang": "c"
+      },
+      "libcst": {
+        "name": "libcst",
+        "version": "1.10.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_libcst_scalar.wasm",
+        "wasm_size_bytes": 5608536,
+        "wasm_sha256": "789c5ecb0655ea30bbbacf97919a8a5835ed2c8a351392f1b827f51c65eb132e",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "libcst.native",
+            "PyInit_native"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-libcst-site.zip",
+          "mount_path": "/lib/site-packages/parru-libcst-site.zip",
+          "size_bytes": 1186370,
+          "sha256": "4fbe050a46cb1eafbce4a76bccd21121446aa5b205dd4f5dd790016e05998c53",
+          "py_files": 140,
+          "data_files": 2
+        },
+        "import_count": 265,
+        "export_count": 3413,
+        "lang": "rust+pyo3"
+      },
+      "librt": {
+        "name": "librt",
+        "version": "0.17.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_librt_scalar.wasm",
+        "wasm_size_bytes": 309588,
+        "wasm_sha256": "cf8b809d913bdd24768a5dbde6dccf802183bca1c31760b5c5d7a2bde8cd93f0",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "librt.internal",
+            "PyInit_internal"
+          ],
+          [
+            "librt.strings",
+            "PyInit_strings"
+          ],
+          [
+            "librt.base64",
+            "PyInit_base64"
+          ],
+          [
+            "librt.vecs",
+            "PyInit_vecs"
+          ],
+          [
+            "librt.time",
+            "PyInit_time"
+          ],
+          [
+            "librt.random",
+            "PyInit_random"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-librt-site.zip",
+          "mount_path": "/lib/site-packages/parru-librt-site.zip",
+          "size_bytes": 554,
+          "sha256": "fc5b90dfcd943b52ea9aa1b0355b9faeeb579a2da1dda798c023ed7b25475ec4",
+          "py_files": 1,
+          "data_files": 1
+        },
+        "import_count": 130,
+        "export_count": 15,
+        "lang": "c"
+      },
+      "hypothesis": {
+        "name": "hypothesis",
+        "version": "6.178.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_hypothesis_scalar.wasm",
+        "wasm_size_bytes": 1179610,
+        "wasm_sha256": "7aa3fda24251513456aa4b2ba03ab56c5f239317be3964a5421cc78934d48f95",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [
+          "sortedcontainers<3.0.0,>=2.1.0"
+        ],
+        "extensions": [
+          [
+            "hypothesis._native",
+            "PyInit__native"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-hypothesis-site.zip",
+          "mount_path": "/lib/site-packages/parru-hypothesis-site.zip",
+          "size_bytes": 1920615,
+          "sha256": "79fb0e6cdb7e036fc6b7c78ef399bd34572223cd1854d2dd0e36e38a233e8de0",
+          "py_files": 133,
+          "data_files": 5
+        },
+        "import_count": 216,
+        "export_count": 1608,
+        "lang": "rust+pyo3"
+      },
+      "ast_serialize": {
+        "name": "ast_serialize",
+        "version": "0.13.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_ast_serialize_scalar.wasm",
+        "wasm_size_bytes": 4885543,
+        "wasm_sha256": "f7cb4de0ceca7c4259fd9a1600432716baa939263ee4b1deee7d076e5c743e4e",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "ast_serialize",
+            "PyInit_ast_serialize"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-ast_serialize-site.zip",
+          "mount_path": "/lib/site-packages/parru-ast_serialize-site.zip",
+          "size_bytes": 784,
+          "sha256": "8850d277a2e2021c8e4bee9264c503206175b0ebde8469bb97faa87c24130a9a",
+          "py_files": 0,
+          "data_files": 2
+        },
+        "import_count": 229,
+        "export_count": 2743,
+        "lang": "rust+pyo3"
+      },
+      "grimp": {
+        "name": "grimp",
+        "version": "3.21",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_grimp_scalar.wasm",
+        "wasm_size_bytes": 6961883,
+        "wasm_sha256": "d5d97485f7990787b2d1ed3607aeb85ecb810d4d3ad083c2becf2a30fcf432ee",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "grimp._rustgrimp",
+            "PyInit__rustgrimp"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-grimp-site.zip",
+          "mount_path": "/lib/site-packages/parru-grimp-site.zip",
+          "size_bytes": 78213,
+          "sha256": "cf32f43c0afc3f13c696f8f445137297f628a48554092f40fcdf07ff4c806384",
+          "py_files": 23,
+          "data_files": 2
+        },
+        "import_count": 271,
+        "export_count": 3634,
+        "lang": "rust+pyo3"
+      },
+      "lxml": {
+        "name": "lxml",
+        "version": "6.2.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_lxml_scalar.wasm",
+        "wasm_size_bytes": 5417385,
+        "wasm_sha256": "e8deac08f11154b164335b95ba72b8bf3cf8b2322971365d5569759dc709c376",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "lxml.etree",
+            "PyInit_etree"
+          ],
+          [
+            "lxml.objectify",
+            "PyInit_objectify"
+          ],
+          [
+            "lxml._elementpath",
+            "PyInit__elementpath"
+          ],
+          [
+            "lxml.builder",
+            "PyInit_builder"
+          ],
+          [
+            "lxml.sax",
+            "PyInit_sax"
+          ],
+          [
+            "lxml.html.diff",
+            "PyInit_diff"
+          ],
+          [
+            "lxml.html._difflib",
+            "PyInit__difflib"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-lxml-site.zip",
+          "mount_path": "/lib/site-packages/parru-lxml-site.zip",
+          "size_bytes": 248708,
+          "sha256": "f66c23b1f7e331b865664a123121a535fe1f4c3dd0d5488af4047ac83bb5908b",
+          "py_files": 25,
+          "data_files": 2
+        },
+        "import_count": 400,
+        "export_count": 9,
+        "lang": "cython+c"
+      },
+      "pillow": {
+        "name": "pillow",
+        "version": "13.0.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_pillow_scalar.wasm",
+        "wasm_size_bytes": 1391570,
+        "wasm_sha256": "343275fe4f085c44db409ec1196d6166c3c9b60cb378782cc2356c38050af9f6",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "PIL._imaging",
+            "PyInit__imaging"
+          ],
+          [
+            "PIL._imagingft",
+            "PyInit__imagingft"
+          ],
+          [
+            "PIL._imagingmath",
+            "PyInit__imagingmath"
+          ],
+          [
+            "PIL._imagingmorph",
+            "PyInit__imagingmorph"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-pillow-site.zip",
+          "mount_path": "/lib/site-packages/parru-pillow-site.zip",
+          "size_bytes": 1073373,
+          "sha256": "85e3c84fe024eee745cf37ea48db54ff41221da3393feab9ba53d7f919fc061c",
+          "py_files": 97,
+          "data_files": 10
+        },
+        "import_count": 158,
+        "export_count": 210,
+        "lang": "c"
+      },
+      "polars_runtime_32": {
+        "name": "polars_runtime_32",
+        "version": "2.2.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_polars_runtime_32_scalar.wasm",
+        "wasm_size_bytes": 127090342,
+        "wasm_sha256": "a913f09fdd3e1d81bcbfb7adda81f3ed1cfb7b6a24930ce7e5bd25fc359b6901",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "_polars_runtime_32._polars_runtime",
+            "PyInit__polars_runtime"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-polars_runtime_32-site.zip",
+          "mount_path": "/lib/site-packages/parru-polars_runtime_32-site.zip",
+          "size_bytes": 1498,
+          "sha256": "32f42018b00dcc87576a90436c65989e0a7d4c5305c88ca05de06f559a4409d9",
+          "py_files": 2,
+          "data_files": 1
+        },
+        "import_count": 242,
+        "export_count": 22829,
+        "lang": "rust+pyo3"
+      },
+      "kiwisolver": {
+        "name": "kiwisolver",
+        "version": "1.5.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_kiwisolver_scalar.wasm",
+        "wasm_size_bytes": 137138,
+        "wasm_sha256": "43cb4369aa5b527ebb7596f8f2ddbbf54f73952026f6f197191388cadfdf0adf",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "kiwisolver._cext",
+            "PyInit__cext"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-kiwisolver-site.zip",
+          "mount_path": "/lib/site-packages/parru-kiwisolver-site.zip",
+          "size_bytes": 4385,
+          "sha256": "c61fbd4110b481c4713efb5d8afce2c9180f89d14ba0fd5bf21c9e9c025473c9",
+          "py_files": 2,
+          "data_files": 3
+        },
+        "import_count": 52,
+        "export_count": 15,
+        "lang": "cpp17-noexc"
+      },
+      "pandas": {
+        "name": "pandas",
+        "version": "3.1.2",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_pandas_scalar.wasm",
+        "wasm_size_bytes": 20563473,
+        "wasm_sha256": "6975230618102ca9b41c2f3c338793795928296d614eb98876410c2f00f38f94",
+        "isa_extensions": [],
+        "depends": [
+          "numpy"
+        ],
+        "requires_dist": [
+          "numpy>=2.3.3",
+          "python-dateutil>=2.9.0"
+        ],
+        "extensions": [
+          [
+            "pandas._libs.algos",
+            "PyInit_algos"
+          ],
+          [
+            "pandas._libs.arrays",
+            "PyInit_arrays"
+          ],
+          [
+            "pandas._libs.byteswap",
+            "PyInit_byteswap"
+          ],
+          [
+            "pandas._libs.groupby",
+            "PyInit_groupby"
+          ],
+          [
+            "pandas._libs.hashing",
+            "PyInit_hashing"
+          ],
+          [
+            "pandas._libs.hashtable",
+            "PyInit_hashtable"
+          ],
+          [
+            "pandas._libs.index",
+            "PyInit_index"
+          ],
+          [
+            "pandas._libs.indexing",
+            "PyInit_indexing"
+          ],
+          [
+            "pandas._libs.internals",
+            "PyInit_internals"
+          ],
+          [
+            "pandas._libs.interval",
+            "PyInit_interval"
+          ],
+          [
+            "pandas._libs.join",
+            "PyInit_join"
+          ],
+          [
+            "pandas._libs.lib",
+            "PyInit_lib"
+          ],
+          [
+            "pandas._libs.missing",
+            "PyInit_missing"
+          ],
+          [
+            "pandas._libs.ops",
+            "PyInit_ops"
+          ],
+          [
+            "pandas._libs.ops_dispatch",
+            "PyInit_ops_dispatch"
+          ],
+          [
+            "pandas._libs.parsers",
+            "PyInit_parsers"
+          ],
+          [
+            "pandas._libs.properties",
+            "PyInit_properties"
+          ],
+          [
+            "pandas._libs.reshape",
+            "PyInit_reshape"
+          ],
+          [
+            "pandas._libs.sas",
+            "PyInit_sas"
+          ],
+          [
+            "pandas._libs.sparse",
+            "PyInit_sparse"
+          ],
+          [
+            "pandas._libs.testing",
+            "PyInit_testing"
+          ],
+          [
+            "pandas._libs.tslib",
+            "PyInit_tslib"
+          ],
+          [
+            "pandas._libs.writers",
+            "PyInit_writers"
+          ],
+          [
+            "pandas._libs.tslibs.base",
+            "PyInit_base"
+          ],
+          [
+            "pandas._libs.tslibs.ccalendar",
+            "PyInit_ccalendar"
+          ],
+          [
+            "pandas._libs.tslibs.conversion",
+            "PyInit_conversion"
+          ],
+          [
+            "pandas._libs.tslibs.dtypes",
+            "PyInit_dtypes"
+          ],
+          [
+            "pandas._libs.tslibs.fields",
+            "PyInit_fields"
+          ],
+          [
+            "pandas._libs.tslibs.nattype",
+            "PyInit_nattype"
+          ],
+          [
+            "pandas._libs.tslibs.np_datetime",
+            "PyInit_np_datetime"
+          ],
+          [
+            "pandas._libs.tslibs.offsets",
+            "PyInit_offsets"
+          ],
+          [
+            "pandas._libs.tslibs.parsing",
+            "PyInit_parsing"
+          ],
+          [
+            "pandas._libs.tslibs.period",
+            "PyInit_period"
+          ],
+          [
+            "pandas._libs.tslibs.strptime",
+            "PyInit_strptime"
+          ],
+          [
+            "pandas._libs.tslibs.timedeltas",
+            "PyInit_timedeltas"
+          ],
+          [
+            "pandas._libs.tslibs.timestamps",
+            "PyInit_timestamps"
+          ],
+          [
+            "pandas._libs.tslibs.timezones",
+            "PyInit_timezones"
+          ],
+          [
+            "pandas._libs.tslibs.tzconversion",
+            "PyInit_tzconversion"
+          ],
+          [
+            "pandas._libs.tslibs.vectorized",
+            "PyInit_vectorized"
+          ],
+          [
+            "pandas._libs.window.aggregations",
+            "PyInit_aggregations"
+          ],
+          [
+            "pandas._libs.window.indexers",
+            "PyInit_indexers"
+          ],
+          [
+            "pandas._libs.pandas_datetime",
+            "PyInit_pandas_datetime"
+          ],
+          [
+            "pandas._libs.pandas_parser",
+            "PyInit_pandas_parser"
+          ],
+          [
+            "pandas._libs._ujson",
+            "PyInit__ujson"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-pandas-site.zip",
+          "mount_path": "/lib/site-packages/parru-pandas-site.zip",
+          "size_bytes": 6417983,
+          "sha256": "a11ede17b2a9fb3eab650067b2d605b48c4f842e76a1b9fe833529e011390d3d",
+          "py_files": 297,
+          "data_files": 42
+        },
+        "import_count": 396,
+        "export_count": 46,
+        "lang": "c+cython+cpp20"
+      },
+      "libcxx": {
+        "name": "libcxx",
+        "version": "24.0.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-pkgs/libcxx_w64.wasm",
+        "wasm_size_bytes": 1591564,
+        "wasm_sha256": "ab8e6a307f63b7bce5726bae58d6fb4d442314e0b16a47060dc9a81cfe0756df",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [],
+        "site_zip": null,
+        "import_count": 917,
+        "export_count": 2996,
+        "lang": "cpp23-libcxx-l4eh",
+        "wasm_bytes": 1561260
+      },
+      "rapidfuzz": {
+        "name": "rapidfuzz",
+        "version": "4.0.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_rapidfuzz_scalar.wasm",
+        "wasm_size_bytes": 6751698,
+        "wasm_sha256": "7fe53a1d45230525c2ddf90a30351908ff3f85fe832d0188a4a1efdf24c83cae",
+        "isa_extensions": [],
+        "depends": [
+          "libcxx"
+        ],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "rapidfuzz._feature_detector_cpp",
+            "PyInit__feature_detector_cpp"
+          ],
+          [
+            "rapidfuzz.fuzz_cpp",
+            "PyInit_fuzz_cpp"
+          ],
+          [
+            "rapidfuzz.process_cpp_impl",
+            "PyInit_process_cpp_impl"
+          ],
+          [
+            "rapidfuzz.distance._initialize_cpp",
+            "PyInit__initialize_cpp"
+          ],
+          [
+            "rapidfuzz.distance.metrics_cpp",
+            "PyInit_metrics_cpp"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-rapidfuzz-site.zip",
+          "mount_path": "/lib/site-packages/parru-rapidfuzz-site.zip",
+          "size_bytes": 209820,
+          "sha256": "ba7d8d206f3615a696842cbc427ea62f778ea54a87f1f361d69eb2a0b923474d",
+          "py_files": 39,
+          "data_files": 21
+        },
+        "import_count": 306,
+        "export_count": 7,
+        "lang": "cpp17-libcxx-l4eh"
+      },
+      "contourpy": {
+        "name": "contourpy",
+        "version": "1.4.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_contourpy_scalar.wasm",
+        "wasm_size_bytes": 1123131,
+        "wasm_sha256": "8770589a2bab9b83146d2d318d5709aa28260a027383d3986372ddd24cf05ef0",
+        "isa_extensions": [],
+        "depends": [
+          "numpy",
+          "libcxx"
+        ],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "contourpy._contourpy",
+            "PyInit__contourpy"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-contourpy-site.zip",
+          "mount_path": "/lib/site-packages/parru-contourpy-site.zip",
+          "size_bytes": 92744,
+          "sha256": "abc88f7f616c9f7c50f1d05b258ad49f13fc0a93e724669bccac9ee37b165261",
+          "py_files": 16,
+          "data_files": 4
+        },
+        "import_count": 288,
+        "export_count": 44,
+        "lang": "cpp17-pybind11-l4eh"
+      },
+      "matplotlib": {
+        "name": "matplotlib",
+        "version": "3.11.2",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_matplotlib_scalar.wasm",
+        "wasm_size_bytes": 5427256,
+        "wasm_sha256": "2c2b9067f9cae23144d788069f9f998e7e889724db4a46f14c6f847a25d09f59",
+        "isa_extensions": [],
+        "depends": [
+          "numpy",
+          "pillow",
+          "contourpy",
+          "kiwisolver",
+          "libcxx"
+        ],
+        "requires_dist": [
+          "contourpy>=1.0.1",
+          "cycler>=0.10",
+          "fonttools>=4.22.0",
+          "kiwisolver>=1.3.1",
+          "numpy>=1.25",
+          "packaging>=20.0",
+          "pillow>=9",
+          "pyparsing>=2.3.1",
+          "python-dateutil>=2.7"
+        ],
+        "extensions": [
+          [
+            "matplotlib.backends._backend_agg",
+            "PyInit__backend_agg"
+          ],
+          [
+            "matplotlib._c_internal_utils",
+            "PyInit__c_internal_utils"
+          ],
+          [
+            "matplotlib.ft2font",
+            "PyInit_ft2font"
+          ],
+          [
+            "matplotlib._image",
+            "PyInit__image"
+          ],
+          [
+            "matplotlib._path",
+            "PyInit__path"
+          ],
+          [
+            "matplotlib._qhull",
+            "PyInit__qhull"
+          ],
+          [
+            "matplotlib.backends._tkagg",
+            "PyInit__tkagg"
+          ],
+          [
+            "matplotlib._tri",
+            "PyInit__tri"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-matplotlib-site.zip",
+          "mount_path": "/lib/site-packages/parru-matplotlib-site.zip",
+          "size_bytes": 9309745,
+          "sha256": "d04959c15f8dc92aefea721a65c562a8a598829c76c66d45a4d71d8397488a57",
+          "py_files": 180,
+          "data_files": 295
+        },
+        "import_count": 397,
+        "export_count": 272,
+        "lang": "cpp17-pybind11-l4eh"
+      },
+      "greenlet": {
+        "name": "greenlet",
+        "version": "3.5.6",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_greenlet_scalar.wasm",
+        "wasm_size_bytes": 346991,
+        "wasm_sha256": "00ba4b86b6cdb2dc29ae324f3d9612f6720c7e47e18711977898acd1a6f6d65c",
+        "isa_extensions": [],
+        "depends": [
+          "libcxx"
+        ],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "greenlet._greenlet",
+            "PyInit__greenlet"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-greenlet-site.zip",
+          "mount_path": "/lib/site-packages/parru-greenlet-site.zip",
+          "size_bytes": 1928,
+          "sha256": "8e9dfc7414be9f688df3a08486024c59e1afba28be0f771c2e5adfd90306a0da",
+          "py_files": 2,
+          "data_files": 1
+        },
+        "import_count": 141,
+        "export_count": 3,
+        "lang": "cpp17-libcxx-l4cont"
+      },
+      "pyarrow": {
+        "name": "pyarrow",
+        "version": "27.0.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_pyarrow_scalar.wasm",
+        "wasm_size_bytes": 67404656,
+        "wasm_sha256": "b17191262f917c3ce71c1ba59346861efe8ec94196a86722db20bc6362b7d5f0",
+        "isa_extensions": [],
+        "depends": [
+          "numpy",
+          "libcxx"
+        ],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "pyarrow.lib",
+            "PyInit_lib"
+          ],
+          [
+            "pyarrow._compute",
+            "PyInit__compute"
+          ],
+          [
+            "pyarrow._parquet",
+            "PyInit__parquet"
+          ],
+          [
+            "pyarrow._feather",
+            "PyInit__feather"
+          ],
+          [
+            "pyarrow._csv",
+            "PyInit__csv"
+          ],
+          [
+            "pyarrow._json",
+            "PyInit__json"
+          ],
+          [
+            "pyarrow._fs",
+            "PyInit__fs"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-pyarrow-site.zip",
+          "mount_path": "/lib/site-packages/parru-pyarrow-site.zip",
+          "size_bytes": 324892,
+          "sha256": "65d3683136188532f255f07566cb425d0db1643adf99228361d44890479992f9",
+          "py_files": 33,
+          "data_files": 1
+        },
+        "import_count": 2763,
+        "export_count": 9971,
+        "lang": "cpp20-cython-l4eh"
+      },
+      "grpcio": {
+        "name": "grpcio",
+        "version": "1.86.1",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_grpcio_scalar.wasm",
+        "wasm_size_bytes": 25400881,
+        "wasm_sha256": "abf9f2934fec4b6b979cce8c2c8e67b6da45cfd876cfb5bd6cd9f5b57c649055",
+        "isa_extensions": [],
+        "depends": [
+          "libcxx"
+        ],
+        "requires_dist": [
+          "typing-extensions"
+        ],
+        "extensions": [
+          [
+            "grpc._cython.cygrpc",
+            "PyInit_cygrpc"
+          ],
+          [
+            "_parru_grpc_host",
+            "PyInit__parru_grpc_host"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-grpcio-site.zip",
+          "mount_path": "/lib/site-packages/parru-grpcio-site.zip",
+          "size_bytes": 655929,
+          "sha256": "ddceadc1d3a49b0cb24142e0cd35b872b963a7c38462ae5235b914430e367579",
+          "py_files": 57,
+          "data_files": 2
+        },
+        "import_count": 519,
+        "export_count": 112,
+        "lang": "cpp17-cython-boringssl-l4eh"
+      },
+      "polars_runtime_64": {
+        "name": "polars_runtime_64",
+        "version": "2.2.0",
+        "variant": "scalar",
+        "wasm_path": "target/wasm64-bundles/dylink-pkgs/libparru_pkg_polars_runtime_64_scalar.wasm",
+        "wasm_size_bytes": 127084813,
+        "wasm_sha256": "9a682bf171e607d0be617dca6876299aa4a507d8065e0db897c327b7d0bcde3d",
+        "isa_extensions": [],
+        "depends": [],
+        "requires_dist": [],
+        "extensions": [
+          [
+            "_polars_runtime_64._polars_runtime",
+            "PyInit__polars_runtime"
+          ]
+        ],
+        "site_zip": {
+          "path": "target/wasm64-bundles/dylink-pkgs/parru-polars_runtime_64-site.zip",
+          "mount_path": "/lib/site-packages/parru-polars_runtime_64-site.zip",
+          "size_bytes": 1498,
+          "sha256": "4045c70f17f4deed5a0c6fa7b2aef1a7b4c477bd1273430857c7dfe513f0073f",
+          "py_files": 2,
+          "data_files": 1
+        },
+        "import_count": 242,
+        "export_count": 22829,
+        "lang": "rust+pyo3"
+      }
+    }
+  },
+  "failures": {},
+  "main_guest_cont": {
+    "path": "target/wasm64-guest/parru-cpython-dyn-cont.wasm",
+    "size_bytes": 29292694,
+    "sha256": "88299e9bf74060c0ebe750c83f770fe8daeec208a4bb0a5e5b23038744bc2925",
+    "binary_kind": "component",
+    "world": "parru:l4/kernel-world@0.3.0",
+    "embedded_core_sha256": "79af406262bb3a6af0eb1c31de367bd5bcb971a11cb98e78968f81420a7474e8",
+    "export_count": 5108,
+    "isa_extensions": [],
+    "continuation_instrumented": true
+  }
+}

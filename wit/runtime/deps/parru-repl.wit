@@ -1,0 +1,218 @@
+/// Parru warm-Store interactive Python REPL session interface.
+///
+/// Exported by the long-lived warm Wasm64 guest runtime (Privileged L4-OS +
+/// persistent CPython 3.15 interpreter + loaded dynamic bundles) to the Host.
+///
+/// Serves BOTH:
+/// 1. The Host-Side Terminal IPython frontend (`prompt_toolkit`, live completion,
+///    `?`/`??` introspection, `Ctrl+C` epoch cancellation, Parru magics) with
+///    zero POSIX TTY / `termios` / readline leakage into the guest.
+/// 2. Stateless `FastMCP` (`>= 2026-07-28`) addressing warm `Store` instances
+///    via explicit host-managed `session_id` and patch-FS `channel_token` handles.
+package parru:repl@0.3.0;
+
+/// Persistent warm-Store interactive Python session contract.
+interface session {
+  /// Input payload for evaluating a Python cell in the persistent warm namespace.
+  record eval-request {
+    /// Monotonic host-assigned cell identifier for correlation and cancellation.
+    cell-id: u64,
+    /// UTF-8 Python source code to compile and execute.
+    code: string,
+    /// Logical filename shown in tracebacks (e.g., `<parru-cell-1>` or script path).
+    filename: option<string>,
+    /// Optional DuckDB patch-FS channel token to bind before evaluating this cell.
+    channel-token: option<string>,
+    /// Whether to record cell input/output in CPython's session history (`In`/`Out`/`_`).
+    store-history: bool,
+    /// When true, suppress implicit last-expression repr output.
+    silent: bool,
+  }
+
+  /// MIME-typed display entry produced from expression evaluation (`_repr_pretty_`,
+  /// DataFrame summaries, plots, etc.). Filtered by Host `RedactionStream`.
+  record mime-bundle-entry {
+    mime-type: string,
+    data: list<u8>,
+  }
+
+  /// Single structured Python traceback frame (internal Parru bootstrap frames omitted).
+  record traceback-frame {
+    filename: string,
+    line: u32,
+    column: option<u32>,
+    function-name: string,
+    source-line: option<string>,
+  }
+
+  /// Structured Python exception report preserving warm-Store continuity.
+  record eval-exception {
+    exception-type: string,
+    message: string,
+    frames: list<traceback-frame>,
+    /// True when raised via non-destructive `cancel()` (`KeyboardInterrupt`).
+    interrupted: bool,
+  }
+
+  /// Structured result of evaluating a cell inside the persistent warm interpreter.
+  record eval-response {
+    value: s64,
+    stdout: string,
+    stderr: string,
+    summary: string,
+    cell-id: u64,
+    execution-count: u64,
+    /// True if evaluation completed without an uncaught Python exception.
+    succeeded: bool,
+    /// Formatted `repr()` of the final expression value when non-`None` and not `silent`.
+    result-repr: option<string>,
+    /// Optional rich MIME representations of the final expression value.
+    display-bundle: list<mime-bundle-entry>,
+    /// Populated when `succeeded` is false.
+    exception: option<eval-exception>,
+    /// Wall/monotonic execution duration of this cell in nanoseconds.
+    elapsed-ns: u64,
+    /// True if this cell terminated due to host `cancel()` / epoch interruption.
+    cancelled: bool,
+  }
+
+  /// Semantic category for host IPython `prompt_toolkit` completion items.
+  enum completion-kind {
+    module,
+    class-def,
+    function,
+    variable,
+    attribute,
+    keyword,
+    path,
+    other,
+  }
+
+  /// Single tab-completion candidate resolved from the live CPython 3.15 namespace.
+  record completion-item {
+    text: string,
+    kind: completion-kind,
+    type-hint: option<string>,
+    signature: option<string>,
+  }
+
+  /// Completion span and candidate list returned to the host IPython completer.
+  record completion-result {
+    /// Start UTF-8 byte offset in `code` to replace.
+    cursor-start: u32,
+    /// End UTF-8 byte offset in `code` to replace.
+    cursor-end: u32,
+    matches: list<completion-item>,
+  }
+
+  /// Introspection verbosity matching IPython `?` (`brief`) vs `??` (`verbose`).
+  enum inspect-detail {
+    brief,
+    verbose,
+  }
+
+  /// Live object introspection result (docstrings, signatures, NumPy/Polars shapes).
+  record inspect-result {
+    found: bool,
+    name: string,
+    type-name: option<string>,
+    signature: option<string>,
+    docstring: option<string>,
+    /// Source snippet populated on `verbose` (`??`) when available in patch-FS/memory.
+    source: option<string>,
+    /// Compact shape/dtype/schema summary for NumPy/SciPy arrays or Polars DataFrames.
+    shape-summary: option<string>,
+    module-name: option<string>,
+  }
+
+  /// Outcome of a non-destructive cell cancellation signal.
+  enum cancel-disposition {
+    /// Interrupt flag delivered via epoch/cooperative-task scheduler; active cell
+    /// will unwind with `KeyboardInterrupt` while keeping the warm Store alive.
+    signalled,
+    /// No cell was executing when `cancel` arrived.
+    no-active-cell,
+    /// Cancellation was already pending for the active cell.
+    already-cancelling,
+  }
+
+  /// Controls for resetting interpreter state without destroying the warm Wasm64 Store.
+  record reset-options {
+    clear-namespace: bool,
+    clear-history: bool,
+    run-gc: bool,
+    unload-dynamic-bundles: bool,
+  }
+
+  /// Per-arena memory telemetry reported by the Privileged L4-OS `Allocator`.
+  record arena-stats {
+    name: string,
+    allocated-bytes: u64,
+    capacity-bytes: u64,
+    peak-bytes: u64,
+    live-allocations: u64,
+  }
+
+  /// Live warm-Store, L4-OS arena, cooperative task, and CPython 3.15 memory telemetry
+  /// (backs `%parru_stats` in host terminal IPython and FastMCP diagnostics).
+  record session-telemetry {
+    warm-store-uptime-ns: u64,
+    cells-executed: u64,
+    active-coop-tasks: u32,
+    linear-memory-bytes: u64,
+    linear-memory-limit-bytes: u64,
+    l4-arenas: list<arena-stats>,
+    loaded-bundles: list<string>,
+    cpython-objects-tracked: u64,
+  }
+
+  /// Session-level protocol error categories (distinct from normal Python exceptions).
+  enum session-error-code {
+    busy,
+    invalid-input,
+    not-initialized,
+    cancelled,
+    memory-exhausted,
+    internal,
+  }
+
+  /// Structured REPL session error.
+  record session-error {
+    code: session-error-code,
+    message: string,
+  }
+
+  /// Compile and execute a Python cell in the persistent warm CPython 3.15 namespace.
+  /// Retains globals, locals, and loaded dynamic bundle objects (`NumPy`, `SciPy`,
+  /// `Polars`, `SQLite`) across turns.
+  init-session: async func() -> result<_, session-error>;
+
+  eval-cell: async func(request: eval-request) -> result<eval-response, session-error>;
+
+  /// Compute live tab-completion candidates at `cursor-byte-offset` against the warm
+  /// interpreter namespace without mutating user state.
+  complete: async func(
+    code: string,
+    cursor-byte-offset: u32,
+  ) -> result<completion-result, session-error>;
+
+  /// Introspect a live expression/symbol (`?` / `??`) in the warm namespace, returning
+  /// type, signature, docstring, optional source, and tensor/DataFrame shape summary.
+  inspect: async func(
+    expression: string,
+    detail: inspect-detail,
+  ) -> result<inspect-result, session-error>;
+
+  /// Non-destructively interrupt the active cell via Wasmtime epoch + WASI 0.3.3
+  /// cooperative-thread interrupt, raising `KeyboardInterrupt` inside CPython
+  /// WITHOUT tearing down the warm `Store` or losing prior variables.
+  cancel: func(cell-id: option<u64>) -> result<cancel-disposition, session-error>;
+
+  /// Reset interpreter namespace, history, GC, and/or dynamic bundles while keeping
+  /// the warm Wasm64 `Store` alive (use Host eviction for a hard fresh Store).
+  reset-state: async func(options: reset-options) -> result<_, session-error>;
+
+  /// Snapshot live L4-OS `Allocator` arena usage, linear memory, cooperative task
+  /// counts, loaded bundles, and CPython object telemetry.
+  telemetry: func() -> session-telemetry;
+}

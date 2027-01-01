@@ -1,0 +1,28 @@
+{
+  "schema_version": "parru-duckdb-runtime-abi-v1",
+  "duckdb_version": "2.0.1",
+  "duckdb_library_version_string": "v2.0.1",
+  "duckdb_rs_version": "1.20001.0",
+  "license": "MIT",
+  "platforms": {
+    "linux_x86_64": {
+      "wheel_platform_tag": "linux_x86_64",
+      "library_filename": "libduckdb.so",
+      "loader_id": "libduckdb.so",
+      "library_sha256": "8c21ed8e6016bda56658332f00cc3c36c9fe37950a18ce5fd25d963d848e2b8b",
+      "archive_name": "duckdb-shared-libs-linux-amd64.tar.gz",
+      "archive_sha256": "e25502612fed533a243b61f23a2a574daad030e7e88906222a5f0ab30d06769e",
+      "max_glibc": "2.25",
+      "max_glibcxx": "3.4.22"
+    },
+    "darwin_arm64": {
+      "wheel_platform_tag": "macosx_15_0_arm64",
+      "library_filename": "libduckdb.dylib",
+      "loader_id": "@rpath/libduckdb.dylib",
+      "library_sha256": "3a6cdbca6264639ac578f0a7ec34cc5548f4fe2094e6270c8292ca8c8e86a57f",
+      "archive_name": "duckdb-shared-libs-osx-arm64.tar.gz",
+      "archive_sha256": "d71e4800350f1135bc3f80a2e5cbcc01e199ca03759edf5a376db308b514b341",
+      "min_macos_version": "15.0"
+    }
+  }
+}

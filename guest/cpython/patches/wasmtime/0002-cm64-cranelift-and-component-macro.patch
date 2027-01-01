@@ -1,0 +1,535 @@
+diff --git a/crates/component-macro/src/component.rs b/crates/component-macro/src/component.rs
+index af4b340..7835936 100644
+--- a/crates/component-macro/src/component.rs
++++ b/crates/component-macro/src/component.rs
+@@ -470,9 +470,12 @@ impl Expander for LiftExpander {
+             loads.extend(
+                 quote!(#ident: <#ty as #wt::component::Lift>::linear_lift_from_memory(
+                 cx, #field_ty,
+-                &bytes
+-                    [<#ty as #wt::component::ComponentType>::ABI.next_field32_size(&mut offset)..]
+-                    [..<#ty as #wt::component::ComponentType>::SIZE32]
++                {
++                    let abi = &<#ty as #wt::component::ComponentType>::ABI;
++                    let field_offset = cx.canonical_abi_next_field(abi, &mut offset);
++                    let field_size = cx.canonical_abi_size(abi);
++                    &bytes[field_offset..][..field_size]
++                }
+             )?,),
+             );
+         }
+@@ -508,11 +511,10 @@ impl Expander for LiftExpander {
+                     bytes: &[u8],
+                 ) -> #wt::Result<Self> {
+                     #extract_ty
+-                    debug_assert!(
+-                        (bytes.as_ptr() as usize)
+-                            % (<Self as #wt::component::ComponentType>::ALIGN32 as usize)
+-                            == 0
++                    let align = cx.canonical_abi_align(
++                        &<Self as #wt::component::ComponentType>::ABI
+                     );
++                    debug_assert!((bytes.as_ptr() as usize) % (align as usize) == 0);
+                     let mut offset = 0;
+                     Ok(Self {
+                         #loads
+@@ -552,7 +554,11 @@ impl Expander for LiftExpander {
+ 
+                 loads.extend(
+                     quote!(#index_quoted => Self::#ident(<#ty as #wt::component::Lift>::linear_lift_from_memory(
+-                        cx, #payload_ty, &payload[..<#ty as #wt::component::ComponentType>::SIZE32]
++                        cx,
++                        #payload_ty,
++                        &payload[..cx.canonical_abi_size(
++                            &<#ty as #wt::component::ComponentType>::ABI
++                        )]
+                     )?),),
+                 );
+             } else {
+@@ -599,10 +605,16 @@ impl Expander for LiftExpander {
+                     ty: #internal::InterfaceType,
+                     bytes: &[u8],
+                 ) -> #wt::Result<Self> {
+-                    let align = <Self as #wt::component::ComponentType>::ALIGN32;
++                    let align = cx.canonical_abi_align(
++                        &<Self as #wt::component::ComponentType>::ABI
++                    );
+                     debug_assert!((bytes.as_ptr() as usize) % (align as usize) == 0);
+                     let discrim = #from_bytes;
+-                    let payload_offset = <Self as #internal::ComponentVariant>::PAYLOAD_OFFSET32;
++                    let payload_offset = if cx.memory64() {
++                        <Self as #internal::ComponentVariant>::PAYLOAD_OFFSET64
++                    } else {
++                        <Self as #internal::ComponentVariant>::PAYLOAD_OFFSET32
++                    };
+                     let payload = &bytes[payload_offset..];
+                     #extract_ty
+                     Ok(match discrim {
+@@ -669,7 +681,9 @@ impl Expander for LiftExpander {
+                     ty: #internal::InterfaceType,
+                     bytes: &[u8],
+                 ) -> #wt::Result<Self> {
+-                    let align = <Self as #wt::component::ComponentType>::ALIGN32;
++                    let align = cx.canonical_abi_align(
++                        &<Self as #wt::component::ComponentType>::ABI
++                    );
+                     debug_assert!((bytes.as_ptr() as usize) % (align as usize) == 0);
+                     let discrim = #from_bytes;
+                     if u32::from(discrim) >= #discrim_limit {
+@@ -707,12 +721,18 @@ impl Expander for LowerExpander {
+                 &self.#ident, cx, #field_ty, #internal::map_maybe_uninit!(dst.#ident)
+             )?;));
+ 
+-            stores.extend(quote!(#wt::component::Lower::linear_lower_to_memory(
+-                &self.#ident,
+-                cx,
+-                #field_ty,
+-                <#ty as #wt::component::ComponentType>::ABI.next_field32_size(&mut offset),
+-            )?;));
++            stores.extend(quote!({
++                let field_offset = cx.canonical_abi_next_field(
++                    &<#ty as #wt::component::ComponentType>::ABI,
++                    &mut offset,
++                );
++                #wt::component::Lower::linear_lower_to_memory(
++                    &self.#ident,
++                    cx,
++                    #field_ty,
++                    field_offset,
++                )?;
++            }));
+         }
+ 
+         let generics = add_trait_bounds(generics, parse_quote!(#wt::component::Lower));
+@@ -746,7 +766,10 @@ impl Expander for LowerExpander {
+                     ty: #internal::InterfaceType,
+                     mut offset: usize
+                 ) -> #wt::Result<()> {
+-                    debug_assert!(offset % (<Self as #wt::component::ComponentType>::ALIGN32 as usize) == 0);
++                    let align = cx.canonical_abi_align(
++                        &<Self as #wt::component::ComponentType>::ABI
++                    );
++                    debug_assert!(offset % (align as usize) == 0);
+                     #extract_ty
+                     #stores
+                     Ok(())
+@@ -785,11 +808,14 @@ impl Expander for LowerExpander {
+                 let ty = quote!(ty.cases[#index].unwrap_or_else(#internal::bad_type_info));
+                 pattern = quote!(Self::#ident(value));
+                 lower = quote!(value.linear_lower_to_flat(cx, #ty, dst));
+-                store = quote!(value.linear_lower_to_memory(
+-                    cx,
+-                    #ty,
+-                    offset + <Self as #internal::ComponentVariant>::PAYLOAD_OFFSET32,
+-                ));
++                store = quote!({
++                    let payload_offset = if cx.memory64() {
++                        <Self as #internal::ComponentVariant>::PAYLOAD_OFFSET64
++                    } else {
++                        <Self as #internal::ComponentVariant>::PAYLOAD_OFFSET32
++                    };
++                    value.linear_lower_to_memory(cx, #ty, offset + payload_offset)
++                });
+             } else {
+                 pattern = quote!(Self::#ident);
+                 lower = quote!(Ok(()));
+@@ -846,7 +872,10 @@ impl Expander for LowerExpander {
+                     mut offset: usize
+                 ) -> #wt::Result<()> {
+                     #extract_ty
+-                    debug_assert!(offset % (<Self as #wt::component::ComponentType>::ALIGN32 as usize) == 0);
++                    let align = cx.canonical_abi_align(
++                        &<Self as #wt::component::ComponentType>::ABI
++                    );
++                    debug_assert!(offset % (align as usize) == 0);
+                     match self {
+                         #stores
+                     }
+@@ -903,7 +932,10 @@ impl Expander for LowerExpander {
+                     mut offset: usize
+                 ) -> #wt::Result<()> {
+                     #extract_ty
+-                    debug_assert!(offset % (<Self as #wt::component::ComponentType>::ALIGN32 as usize) == 0);
++                    let align = cx.canonical_abi_align(
++                        &<Self as #wt::component::ComponentType>::ABI
++                    );
++                    debug_assert!(offset % (align as usize) == 0);
+                     let discrim = *self as #ty;
+                     *cx.get::<#size>(offset) = discrim.to_le_bytes();
+                     Ok(())
+@@ -1501,7 +1533,10 @@ pub fn expand_flags(flags: &Flags) -> Result<TokenStream> {
+                 _ty: #internal::InterfaceType,
+                 mut offset: usize
+             ) -> #wt::Result<()> {
+-                debug_assert!(offset % (<Self as #wt::component::ComponentType>::ALIGN32 as usize) == 0);
++                let align = cx.canonical_abi_align(
++                    &<Self as #wt::component::ComponentType>::ABI
++                );
++                debug_assert!(offset % (align as usize) == 0);
+                 #(
+                     self.#field_names.linear_lower_to_memory(
+                         cx,
+@@ -1536,11 +1571,10 @@ pub fn expand_flags(flags: &Flags) -> Result<TokenStream> {
+                 _ty: #internal::InterfaceType,
+                 bytes: &[u8],
+             ) -> #wt::Result<Self> {
+-                debug_assert!(
+-                    (bytes.as_ptr() as usize)
+-                        % (<Self as #wt::component::ComponentType>::ALIGN32 as usize)
+-                        == 0
++                let align = cx.canonical_abi_align(
++                    &<Self as #wt::component::ComponentType>::ABI
+                 );
++                debug_assert!((bytes.as_ptr() as usize) % (align as usize) == 0);
+                 #(
+                     let (field, bytes) = bytes.split_at(#field_size);
+                     let #field_names = #wt::component::Lift::linear_lift_from_memory(
+diff --git a/crates/cranelift/src/alias_region.rs b/crates/cranelift/src/alias_region.rs
+index 85d37d0..62bb4cf 100644
+--- a/crates/cranelift/src/alias_region.rs
++++ b/crates/cranelift/src/alias_region.rs
+@@ -710,6 +710,7 @@ macro_rules! define_vm_type_alias_region_helpers {
+         define_vm_type_alias_region_helpers!(@array_info $pt, $inner)
+     };
+     (@array_info $pt:expr, [u32; $n:expr]) => { (ir::types::I32, 4u32, $n) };
++    (@array_info $pt:expr, [u64; $n:expr]) => { (ir::types::I64, 8u32, $n) };
+ 
+     // Apply a field attribute to its access flags. The `#[readonly]` and
+     // `#[can_move]` markers map to the corresponding `MemFlagsData` builder
+diff --git a/crates/cranelift/src/compiler/component.rs b/crates/cranelift/src/compiler/component.rs
+index 034f7a0..c33bf89 100644
+--- a/crates/cranelift/src/compiler/component.rs
++++ b/crates/cranelift/src/compiler/component.rs
+@@ -93,6 +93,10 @@ enum WasmArgs {
+     /// through registers.
+     InRegisters,
+ 
++    /// Pass all wasm arguments in registers, widening the listed `i32` values
++    /// to the runtime's stable `u64` libcall ABI while preserving `i64` values.
++    InRegistersWithU64(&'static [usize]),
++
+     /// All wasm arguments to the host are passed indirectly by spilling them
+     /// to the stack as a sequence of contiguous `ValRaw`s.
+     ValRawList,
+@@ -310,7 +314,7 @@ impl<'a> TrampolineCompiler<'a> {
+                 self.translate_libcall(
+                     host::waitable_set_wait,
+                     TrapSentinel::NegativeOne,
+-                    WasmArgs::InRegisters,
++                    WasmArgs::InRegistersWithU64(&[1]),
+                     |me, params| {
+                         params.push(me.index_value(*instance));
+                         params.push(me.index_value(*options));
+@@ -321,7 +325,7 @@ impl<'a> TrampolineCompiler<'a> {
+                 self.translate_libcall(
+                     host::waitable_set_poll,
+                     TrapSentinel::NegativeOne,
+-                    WasmArgs::InRegisters,
++                    WasmArgs::InRegistersWithU64(&[1]),
+                     |me, params| {
+                         params.push(me.index_value(*instance));
+                         params.push(me.index_value(*options));
+@@ -386,30 +390,35 @@ impl<'a> TrampolineCompiler<'a> {
+                 options,
+             } => {
+                 if let Some(info) = self.flat_stream_element_info(*ty).cloned() {
++                    let memory64 = self.component.options[*options].memory64();
++                    let (elem_size, elem_align) = if memory64 {
++                        (info.size64, info.align64)
++                    } else {
++                        (info.size32, info.align32)
++                    };
+                     self.translate_libcall(
+                         host::flat_stream_read,
+-                        TrapSentinel::NegativeOne,
+-                        WasmArgs::InRegisters,
++                        TrapSentinel::NegativeTwo,
++                        WasmArgs::InRegistersWithU64(&[1, 2]),
+                         |me, params| {
+                             params.extend([
+                                 me.index_value(*instance),
+                                 me.index_value(*ty),
+                                 me.index_value(*options),
+-                                // FIXME(#4311): needs memory64 handling
+                                 me.builder
+                                     .ins()
+-                                    .iconst(ir::types::I32, i64::from(info.size32)),
++                                    .iconst(ir::types::I32, i64::from(elem_size)),
+                                 me.builder
+                                     .ins()
+-                                    .iconst(ir::types::I32, i64::from(info.align32)),
++                                    .iconst(ir::types::I32, i64::from(elem_align)),
+                             ]);
+                         },
+                     );
+                 } else {
+                     self.translate_libcall(
+                         host::stream_read,
+-                        TrapSentinel::NegativeOne,
+-                        WasmArgs::InRegisters,
++                        TrapSentinel::NegativeTwo,
++                        WasmArgs::InRegistersWithU64(&[1, 2]),
+                         |me, params| {
+                             params.push(me.index_value(*instance));
+                             params.push(me.index_value(*ty));
+@@ -424,30 +433,35 @@ impl<'a> TrampolineCompiler<'a> {
+                 options,
+             } => {
+                 if let Some(info) = self.flat_stream_element_info(*ty).cloned() {
++                    let memory64 = self.component.options[*options].memory64();
++                    let (elem_size, elem_align) = if memory64 {
++                        (info.size64, info.align64)
++                    } else {
++                        (info.size32, info.align32)
++                    };
+                     self.translate_libcall(
+                         host::flat_stream_write,
+-                        TrapSentinel::NegativeOne,
+-                        WasmArgs::InRegisters,
++                        TrapSentinel::NegativeTwo,
++                        WasmArgs::InRegistersWithU64(&[1, 2]),
+                         |me, params| {
+                             params.extend([
+                                 me.index_value(*instance),
+                                 me.index_value(*ty),
+                                 me.index_value(*options),
+-                                // FIXME(#4311): needs memory64 handling
+                                 me.builder
+                                     .ins()
+-                                    .iconst(ir::types::I32, i64::from(info.size32)),
++                                    .iconst(ir::types::I32, i64::from(elem_size)),
+                                 me.builder
+                                     .ins()
+-                                    .iconst(ir::types::I32, i64::from(info.align32)),
++                                    .iconst(ir::types::I32, i64::from(elem_align)),
+                             ]);
+                         },
+                     );
+                 } else {
+                     self.translate_libcall(
+                         host::stream_write,
+-                        TrapSentinel::NegativeOne,
+-                        WasmArgs::InRegisters,
++                        TrapSentinel::NegativeTwo,
++                        WasmArgs::InRegistersWithU64(&[1, 2]),
+                         |me, params| {
+                             params.push(me.index_value(*instance));
+                             params.push(me.index_value(*ty));
+@@ -529,7 +543,7 @@ impl<'a> TrampolineCompiler<'a> {
+                 self.translate_libcall(
+                     host::future_read,
+                     TrapSentinel::NegativeOne,
+-                    WasmArgs::InRegisters,
++                    WasmArgs::InRegistersWithU64(&[1]),
+                     |me, params| {
+                         params.push(me.index_value(*instance));
+                         params.push(me.index_value(*ty));
+@@ -545,7 +559,7 @@ impl<'a> TrampolineCompiler<'a> {
+                 self.translate_libcall(
+                     host::future_write,
+                     TrapSentinel::NegativeOne,
+-                    WasmArgs::InRegisters,
++                    WasmArgs::InRegistersWithU64(&[1]),
+                     |me, params| {
+                         params.push(me.index_value(*instance));
+                         params.push(me.index_value(*ty));
+@@ -615,7 +629,7 @@ impl<'a> TrampolineCompiler<'a> {
+                 self.translate_libcall(
+                     host::error_context_new,
+                     TrapSentinel::NegativeOne,
+-                    WasmArgs::InRegisters,
++                    WasmArgs::InRegistersWithU64(&[0, 1]),
+                     |me, params| {
+                         params.push(me.index_value(*instance));
+                         params.push(me.index_value(*ty));
+@@ -631,7 +645,7 @@ impl<'a> TrampolineCompiler<'a> {
+                 self.translate_libcall(
+                     host::error_context_debug_message,
+                     TrapSentinel::Falsy,
+-                    WasmArgs::InRegisters,
++                    WasmArgs::InRegistersWithU64(&[1]),
+                     |me, params| {
+                         params.push(me.index_value(*instance));
+                         params.push(me.index_value(*ty));
+@@ -778,18 +792,22 @@ impl<'a> TrampolineCompiler<'a> {
+             }
+             Trampoline::ThreadNewIndirect {
+                 instance,
+-                start_func_table_idx,
+                 start_func_ty_idx,
++                context64,
++                start_func_table_idx,
+             } => {
+-                // FIXME(#4311): the wasm arguments are `i64` for a 64-bit
+-                // table or an `i64` closure, but the libcall takes `u32`s
+                 self.translate_libcall(
+                     host::thread_new_indirect,
+                     TrapSentinel::NegativeOne,
+-                    WasmArgs::InRegisters,
++                    WasmArgs::InRegistersWithU64(&[1]),
+                     |me, params| {
+                         params.push(me.index_value(*instance));
+                         params.push(me.index_value(*start_func_ty_idx));
++                        params.push(
++                            me.builder
++                                .ins()
++                                .iconst(ir::types::I32, i64::from(*context64)),
++                        );
+                         params.push(me.index_value(*start_func_table_idx));
+                     },
+                 );
+@@ -970,6 +988,21 @@ impl<'a> TrampolineCompiler<'a> {
+             // Wasm params are passed through as values themselves.
+             WasmArgs::InRegisters => host_args.extend(wasm_params.iter().copied()),
+ 
++            WasmArgs::InRegistersWithU64(indices) => {
++                for (index, value) in wasm_params.iter().copied().enumerate() {
++                    let value = if indices.contains(&index) {
++                        match self.builder.func.dfg.value_type(value) {
++                            ir::types::I32 => self.builder.ins().uextend(ir::types::I64, value),
++                            ir::types::I64 => value,
++                            ty => panic!("u64 host argument has unexpected type {ty}"),
++                        }
++                    } else {
++                        value
++                    };
++                    host_args.push(value);
++                }
++            }
++
+             // Wasm params are spilled and then the ptr/len is passed.
+             WasmArgs::ValRawList => {
+                 let (ptr, len) = self.store_wasm_arguments(wasm_params);
+@@ -1053,6 +1086,20 @@ impl<'a> TrampolineCompiler<'a> {
+                 };
+                 self.abi_store_results(&[result]);
+             }
++            HostResult::Sentinel(TrapSentinel::NegativeTwo) => {
++                assert_eq!(expected.len(), 1);
++                let (result, result_ty) = (result.unwrap(), result_ty.unwrap());
++                let result = match (result_ty, expected[0]) {
++                    (ir::types::I64, WasmValType::I32) => {
++                        self.raise_if_negative_two_and_truncate(result)
++                    }
++                    (ir::types::I64, WasmValType::I64) | (ir::types::I32, WasmValType::I32) => {
++                        self.raise_if_negative_two(result)
++                    }
++                    other => panic!("unsupported NegativeTwo combo {other:?}"),
++                };
++                self.abi_store_results(&[result]);
++            }
+             HostResult::Sentinel(TrapSentinel::Falsy) => {
+                 assert_eq!(expected.len(), 0);
+                 self.raise_if_host_trapped(result.unwrap());
+@@ -1290,6 +1337,19 @@ impl<'a> TrampolineCompiler<'a> {
+         ret
+     }
+ 
++    fn raise_if_negative_two_and_truncate(&mut self, ret: ir::Value) -> ir::Value {
++        let ret = self.raise_if_negative_two(ret);
++        self.builder.ins().ireduce(ir::types::I32, ret)
++    }
++
++    fn raise_if_negative_two(&mut self, ret: ir::Value) -> ir::Value {
++        let result_ty = self.builder.func.dfg.value_type(ret);
++        let minus_two = self.builder.ins().iconst(result_ty, -2);
++        let succeeded = self.builder.ins().icmp(IntCC::NotEqual, ret, minus_two);
++        self.raise_if_host_trapped(succeeded);
++        ret
++    }
++
+     fn call_libcall(
+         &mut self,
+         vmctx: ir::Value,
+@@ -2009,7 +2069,11 @@ where
+             UnsafeIntrinsic::ContextGetI32_0
+             | UnsafeIntrinsic::ContextGetI32_1
+             | UnsafeIntrinsic::ContextSetI32_0
+-            | UnsafeIntrinsic::ContextSetI32_1 => {
++            | UnsafeIntrinsic::ContextSetI32_1
++            | UnsafeIntrinsic::ContextGetI64_0
++            | UnsafeIntrinsic::ContextGetI64_1
++            | UnsafeIntrinsic::ContextSetI64_0
++            | UnsafeIntrinsic::ContextSetI64_1 => {
+                 self.translate_context_intrinsic(intrinsic, params)
+             }
+         })
+@@ -2220,24 +2284,60 @@ where
+         intrinsic: UnsafeIntrinsic,
+         params: &[ir::Value],
+     ) -> Option<ir::Value> {
++        // Wasmtime stores both guest-visible context widths in full-width u64
++        // slots. This avoids native-endian partial accesses and ensures that
++        // an i32 set clears the slot's stale upper bits.
++        let guest_ty = match intrinsic {
++            UnsafeIntrinsic::ContextGetI32_0
++            | UnsafeIntrinsic::ContextSetI32_0
++            | UnsafeIntrinsic::ContextGetI32_1
++            | UnsafeIntrinsic::ContextSetI32_1 => ir::types::I32,
++            UnsafeIntrinsic::ContextGetI64_0
++            | UnsafeIntrinsic::ContextSetI64_0
++            | UnsafeIntrinsic::ContextGetI64_1
++            | UnsafeIntrinsic::ContextSetI64_1 => ir::types::I64,
++            _ => unreachable!(),
++        };
++
+         let slot = match intrinsic {
+-            UnsafeIntrinsic::ContextGetI32_0 | UnsafeIntrinsic::ContextSetI32_0 => 0,
+-            UnsafeIntrinsic::ContextGetI32_1 | UnsafeIntrinsic::ContextSetI32_1 => 1,
++            UnsafeIntrinsic::ContextGetI32_0
++            | UnsafeIntrinsic::ContextSetI32_0
++            | UnsafeIntrinsic::ContextGetI64_0
++            | UnsafeIntrinsic::ContextSetI64_0 => 0,
++            UnsafeIntrinsic::ContextGetI32_1
++            | UnsafeIntrinsic::ContextSetI32_1
++            | UnsafeIntrinsic::ContextGetI64_1
++            | UnsafeIntrinsic::ContextSetI64_1 => 1,
+             _ => unreachable!(),
+         };
+         let vmstore_context = self.load_vm_store_context(params);
+         match intrinsic {
+-            UnsafeIntrinsic::ContextGetI32_0 | UnsafeIntrinsic::ContextGetI32_1 => {
++            UnsafeIntrinsic::ContextGetI32_0
++            | UnsafeIntrinsic::ContextGetI32_1
++            | UnsafeIntrinsic::ContextGetI64_0
++            | UnsafeIntrinsic::ContextGetI64_1 => {
+                 let context = self
+                     .traps
+                     .alias_regions()
+                     .vm_store_context()
+                     .component_context(slot)
+                     .load(&mut self.builder.cursor(), vmstore_context);
+-                Some(context)
++                Some(if guest_ty == ir::types::I32 {
++                    self.builder.ins().ireduce(ir::types::I32, context)
++                } else {
++                    context
++                })
+             }
+-            UnsafeIntrinsic::ContextSetI32_0 | UnsafeIntrinsic::ContextSetI32_1 => {
++            UnsafeIntrinsic::ContextSetI32_0
++            | UnsafeIntrinsic::ContextSetI32_1
++            | UnsafeIntrinsic::ContextSetI64_0
++            | UnsafeIntrinsic::ContextSetI64_1 => {
+                 let new_context = params[2];
++                let new_context = if guest_ty == ir::types::I32 {
++                    self.builder.ins().uextend(ir::types::I64, new_context)
++                } else {
++                    new_context
++                };
+                 self.traps
+                     .alias_regions()
+                     .vm_store_context()
+diff --git a/crates/cranelift/src/func_environ/component_sync_call.rs b/crates/cranelift/src/func_environ/component_sync_call.rs
+index 5a7065d..649da15 100644
+--- a/crates/cranelift/src/func_environ/component_sync_call.rs
++++ b/crates/cranelift/src/func_environ/component_sync_call.rs
+@@ -111,7 +111,7 @@ where
+             slot_addr,
+             saved,
+         );
+-        let zero = builder.ins().iconst(ir::types::I32, 0);
++        let zero = builder.ins().iconst(ir::types::I64, 0);
+         alias_regions.vm_store_context().component_context(i).store(
+             &mut builder.cursor(),
+             vmstore,

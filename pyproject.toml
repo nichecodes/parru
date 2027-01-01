@@ -1,0 +1,241 @@
+[project]
+name = "parru-workspace"
+version = "0.1.0a1"
+description = "Parru repository-wide Python 3.15.3+ tooling and verification workspace"
+requires-python = ">=3.15.3"
+classifiers = ["Development Status :: 3 - Alpha"]
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "parru[mcp]",
+    "cython==3.3.2",
+    "datasette==1.0a49",
+    "datasette-agent==0.8a0",
+    "datasette-agent-parru",
+    "dulwich>=1.2.22",
+    "grpcio==1.86.1",
+    "hatchling==1.33.0",
+    "ipython>=9.19.1",
+    "maturin==1.17.0",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
+    "pytest-timeout==2.4.0",
+    "ruff==0.17.7",
+    "ty==1.0.0",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.14.0"
+python-preference = "managed"
+default-groups = ["dev"]
+
+[tool.uv.sources]
+parru = { workspace = true }
+parru-duckdb-runtime = { workspace = true }
+datasette-agent-parru = { workspace = true }
+
+[tool.uv.workspace]
+members = ["python/parru", "python/parru-duckdb-runtime", "python/datasette-agent-parru"]
+
+[tool.pytest.ini_options]
+testpaths = ["python/parru/tests"]
+norecursedirs = [
+    "target",
+    ".venv",
+    ".cache",
+    "guest",
+    "node_modules",
+    "build",
+    "dist",
+    ".*",
+]
+python_files = ["test_*.py"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = [
+    "real_parru: requires the ignored canonical component and authenticated production executable",
+    "slow: long-running integration or certification test",
+    "requires_native: requires the compiled PyO3 extension, without guest artifacts",
+    "live_wasm: requires built wasm64 guest artifacts and native parru bindings",
+]
+
+[tool.coverage.run]
+branch = true
+source = [
+    "python/parru/src/parru",
+    "python/parru-duckdb-runtime/src/parru_duckdb_runtime",
+    "python/datasette-agent-parru/src/datasette_agent_parru",
+    "tools",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+
+# ---------------------------------------------------------------------------
+# Ruff 0.17.7 — formatting, linting, and zero-`__future__` enforcement
+# ---------------------------------------------------------------------------
+[tool.ruff]
+required-version = "==0.17.7"
+target-version = "py315"
+line-length = 100
+force-exclude = true
+respect-gitignore = true
+extend-exclude = [
+    ".cache",
+    "guest/cpython/.build",
+    "target",
+    "**/target",
+    "**/node_modules",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+docstring-code-format = true
+
+[tool.ruff.lint]
+# Explicitly lock out any rule or fix that could ever inject `__future__` or `typing_extensions`.
+future-annotations = false
+typing-extensions = false
+# NEVER add "FA", "FA100", or "FA102" here.
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes (catches F821 undefined annotations, unused vars/imports)
+    "I",      # isort
+    "UP",     # pyupgrade (targets py315 idioms; includes UP010, UP035, UP037)
+    "B",      # flake8-bugbear (catches B023 loop-variable closures, etc.)
+    "ASYNC",  # flake8-async
+    "TID",    # flake8-tidy-imports (TID251 banned-api enforces __future__ ban)
+    "PGH",    # pygrep-hooks (PGH003 blanket type: ignore, PGH004 blanket noqa)
+    "RUF",    # Ruff-specific rules (includes RUF100/101/102 noqa hygiene)
+    "TC",     # flake8-type-checking (PEP 810 lazy-import aware on py315)
+    "SIM",    # flake8-simplify
+    "PIE",    # flake8-pie
+    "C4",     # flake8-comprehensions
+    "DTZ",    # flake8-datetimez
+    "FURB",   # refurb (modern Python idioms)
+    "PERF",   # perflint
+    "PT",     # flake8-pytest-style
+    "PYI",    # flake8-pyi
+    "S",      # flake8-bandit security checks
+    "ISC002", # flake8-implicit-str-concat (multiline backslash; avoids formatter-conflicting ISC001)
+    "ISC003", # flake8-implicit-str-concat (explicit + on string literals)
+    "ISC004", # flake8-implicit-str-concat (missing comma / unparenthesized concat in collections)
+    "LOG",    # flake8-logging
+    "G",      # flake8-logging-format
+    "RSE",    # flake8-raise
+    "FLY",    # flynt (static join to f-string)
+    "T10",    # flake8-debugger traps
+    "EXE002", # flake8-executable (executable file missing shebang)
+    "ICN",    # flake8-import-conventions
+    "PLE",    # pylint errors
+    "YTT",    # flake8-2020 (sys.version footguns)
+    "SLOT",   # flake8-slots
+    "INT",    # flake8-gettext
+]
+# NEVER put TID, TID251, UP010, PGH003, PGH004, or RUF100-102 in `ignore` or `per-file-ignores`.
+ignore = []
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"__future__.annotations".msg = "FORBIDDEN: Python 3.15.3+ natively defers annotations (PEP 649/749). Remove the future import."
+"__future__".msg = "FORBIDDEN: No `__future__` imports are allowed anywhere in this Python 3.15.3+ repository."
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = [
+    "pydantic.BaseModel",
+]
+runtime-evaluated-decorators = [
+    "fastmcp.FastMCP.tool",
+    "fastmcp.FastMCP.resource",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "parru",
+    "parru_duckdb_runtime",
+    "datasette_agent_parru",
+    "acl2_harness",
+    "analysis",
+]
+# NEVER require a future import.
+required-imports = []
+
+[tool.ruff.lint.per-file-ignores]
+# Tests legitimately use `assert` (S101) and subprocess/fixture helpers (S603/S607).
+"python/parru/tests/**/*.py" = ["S101", "S603", "S607"]
+# Stdlib unittest suites (not pytest) also construct synthetic paths/modes/addresses.
+"tests/conformance/**/*.py" = ["PT", "S101", "S103", "S104", "S108", "S603", "S607"]
+"guest/cpython/scripts/test-*.py" = ["PT", "S101", "S603", "S607"]
+# Build/CLI tooling legitimately invokes fixed subprocesses with list argv.
+"tools/**/*.py" = ["S603", "S607"]
+"python/parru-duckdb-runtime/hatch_build.py" = ["S603", "S607"]
+"guest/cpython/scripts/*.py" = ["S603", "S607"]
+# Guest example probes are standalone scripts (not pytest) exercising assertions and denied-bind probes.
+"examples/**/*.py" = ["PT", "S101", "S104", "S311", "S603", "S607"]
+"python/parru/examples/**/*.py" = ["PT", "S101", "S603", "S607"]
+# Verification & Pareto/UQ scripts use assert (S101) and fixed subprocess argv (S603/S607).
+
+# ---------------------------------------------------------------------------
+# ty 1.0.0 — strict Python 3.15 static type checking
+# ---------------------------------------------------------------------------
+[tool.ty.src]
+include = [
+    "python/parru/src",
+    "python/parru-duckdb-runtime/src",
+    "python/parru-duckdb-runtime/hatch_build.py",
+    "python/datasette-agent-parru/src",
+    "python/parru/tests",
+    "python/parru/examples",
+    "tools",
+    "guest/recipes",
+]
+exclude = [
+    ".cache",
+    "guest/cpython/.build",
+    "target",
+    "**/target",
+    "**/node_modules",
+    "**/.venv",
+]
+respect-ignore-files = true
+
+[tool.ty.environment]
+python-version = "3.15"
+root = [
+    "./python/parru/src",
+    "./python/parru-duckdb-runtime/src",
+    "./python/datasette-agent-parru/src",
+    "./tools",
+    ".",
+]
+
+[tool.ty.analysis]
+# Reject legacy mypy `# type: ignore` comments; require real fixes or explicit `# ty: ignore[rule]`.
+respect-type-ignore-comments = false
+
+[tool.ty.rules]
+# Maximum strictness: promote every ty rule to an error.
+all = "error"
+# Explicitly documented invariants (already covered by `all = "error"`, kept visible for audits):
+unused-ignore-comment = "error"
+unused-type-ignore-comment = "error"
+unknown-rule-in-ignore-comment = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-missing-implicit-call = "error"
+possibly-unresolved-reference = "error"
+redundant-cast = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
+output-format = "full"

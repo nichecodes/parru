@@ -1,0 +1,572 @@
+diff --git a/crates/environ/src/component.rs b/crates/environ/src/component.rs
+index fbeea6d..be7954a 100644
+--- a/crates/environ/src/component.rs
++++ b/crates/environ/src/component.rs
+@@ -127,12 +127,10 @@ macro_rules! foreach_builtin_component_function {
+             task_cancel(vmctx: vmctx, caller_instance: u32) -> bool;
+             #[cfg(feature = "component-model-async")]
+             waitable_set_new(vmctx: vmctx, caller_instance: u32) -> u64;
+-            // FIXME(#4311): `payload` needs to be a `u64` for memory64
+             #[cfg(feature = "component-model-async")]
+-            waitable_set_wait(vmctx: vmctx, caller_instance: u32, options: u32, set: u32, payload: u32) -> u64;
+-            // FIXME(#4311): `payload` needs to be a `u64` for memory64
++            waitable_set_wait(vmctx: vmctx, caller_instance: u32, options: u32, set: u32, payload: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+-            waitable_set_poll(vmctx: vmctx, caller_instance: u32, options: u32, set: u32, payload: u32) -> u64;
++            waitable_set_poll(vmctx: vmctx, caller_instance: u32, options: u32, set: u32, payload: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+             waitable_set_drop(vmctx: vmctx, caller_instance: u32, set: u32) -> bool;
+             #[cfg(feature = "component-model-async")]
+@@ -160,12 +158,10 @@ macro_rules! foreach_builtin_component_function {
+             start_call(vmctx: vmctx, callback: ptr_u8, post_return: ptr_u8, storage: ptr_u8, storage_len: size, callee: ptr_u8, param_count: u32, result_count: u32, flags: u32) -> bool;
+             #[cfg(feature = "component-model-async")]
+             future_new(vmctx: vmctx, caller_instance: u32, ty: u32) -> u64;
+-            // FIXME(#4311): `address` needs to be a `u64` for memory64
+             #[cfg(feature = "component-model-async")]
+-            future_write(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, future: u32, address: u32) -> u64;
+-            // FIXME(#4311): `address` needs to be a `u64` for memory64
++            future_write(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, future: u32, address: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+-            future_read(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, future: u32, address: u32) -> u64;
++            future_read(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, future: u32, address: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+             future_cancel_write(vmctx: vmctx, caller_instance: u32, ty: u32, async_: u8, writer: u32) -> u64;
+             #[cfg(feature = "component-model-async")]
+@@ -176,12 +172,10 @@ macro_rules! foreach_builtin_component_function {
+             future_drop_readable(vmctx: vmctx, caller_instance: u32, ty: u32, reader: u32) -> bool;
+             #[cfg(feature = "component-model-async")]
+             stream_new(vmctx: vmctx, caller_instance: u32, ty: u32) -> u64;
+-            // FIXME(#4311): `address` and `count` need to be `u64`s for memory64
+             #[cfg(feature = "component-model-async")]
+-            stream_write(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, stream: u32, address: u32, count: u32) -> u64;
+-            // FIXME(#4311): `address` and `count` need to be `u64`s for memory64
++            stream_write(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, stream: u32, address: u64, count: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+-            stream_read(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, stream: u32, address: u32, count: u32) -> u64;
++            stream_read(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, stream: u32, address: u64, count: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+             stream_cancel_write(vmctx: vmctx, caller_instance: u32, ty: u32, async_: u8, writer: u32) -> u64;
+             #[cfg(feature = "component-model-async")]
+@@ -190,18 +184,14 @@ macro_rules! foreach_builtin_component_function {
+             stream_drop_writable(vmctx: vmctx, caller_instance: u32, ty: u32, writer: u32) -> bool;
+             #[cfg(feature = "component-model-async")]
+             stream_drop_readable(vmctx: vmctx, caller_instance: u32, ty: u32, reader: u32) -> bool;
+-            // FIXME(#4311): `address` and `count` need to be `u64`s for memory64
+             #[cfg(feature = "component-model-async")]
+-            flat_stream_write(vmctx: vmctx, caller_instance: u32, ty: u32, options:u32, payload_size: u32, payload_align: u32, stream: u32, address: u32, count: u32) -> u64;
+-            // FIXME(#4311): `address` and `count` need to be `u64`s for memory64
++            flat_stream_write(vmctx: vmctx, caller_instance: u32, ty: u32, options:u32, payload_size: u32, payload_align: u32, stream: u32, address: u64, count: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+-            flat_stream_read(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, payload_size: u32, payload_align: u32, stream: u32, address: u32, count: u32) -> u64;
+-            // FIXME(#4311): `debug_msg_address` and `debug_msg_len` need to be `u64`s for memory64
++            flat_stream_read(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, payload_size: u32, payload_align: u32, stream: u32, address: u64, count: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+-            error_context_new(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, debug_msg_address: u32, debug_msg_len: u32) -> u64;
+-            // FIXME(#4311): `debug_msg_address` needs to be a `u64` for memory64
++            error_context_new(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, debug_msg_address: u64, debug_msg_len: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+-            error_context_debug_message(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, err_ctx_handle: u32, debug_msg_address: u32) -> bool;
++            error_context_debug_message(vmctx: vmctx, caller_instance: u32, ty: u32, options: u32, err_ctx_handle: u32, debug_msg_address: u64) -> bool;
+             #[cfg(feature = "component-model-async")]
+             error_context_drop(vmctx: vmctx, caller_instance: u32, ty: u32, err_ctx_handle: u32) -> bool;
+             #[cfg(feature = "component-model-async")]
+@@ -212,10 +202,8 @@ macro_rules! foreach_builtin_component_function {
+             error_context_transfer(vmctx: vmctx, src_idx: u32, src_table: u32, dst_table: u32) -> u64;
+             #[cfg(feature = "component-model-async")]
+             thread_index(vmctx: vmctx) -> u64;
+-            // FIXME(#4311): `func_idx` and `context` need to be `u64` for
+-            // 64-bit tables and `i64` closures
+             #[cfg(feature = "component-model-async")]
+-            thread_new_indirect(vmctx: vmctx, caller_instance: u32, func_ty_id: u32, func_table_idx: u32, func_idx: u32, context: u32) -> u64;
++            thread_new_indirect(vmctx: vmctx, caller_instance: u32, func_ty_id: u32, context64: u32, func_table_idx: u32, func_idx: u32, context: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+             thread_resume_later(vmctx: vmctx, caller_instance: u32, thread_idx: u32) -> bool;
+             #[cfg(feature = "component-model-async")]
+diff --git a/crates/environ/src/component/dfg.rs b/crates/environ/src/component/dfg.rs
+index 27222f0..e642743 100644
+--- a/crates/environ/src/component/dfg.rs
++++ b/crates/environ/src/component/dfg.rs
+@@ -493,6 +493,7 @@ pub enum Trampoline {
+     ThreadNewIndirect {
+         instance: RuntimeComponentInstanceIndex,
+         start_func_ty_idx: ModuleInternedTypeIndex,
++        context64: bool,
+         start_func_table_id: TableId,
+     },
+     ThreadResumeLater {
+@@ -540,6 +541,7 @@ pub enum CanonicalOptionsDataModel {
+     LinearMemory {
+         memory: Option<MemoryId>,
+         realloc: Option<ReallocId>,
++        memory64: bool,
+     },
+ }
+ 
+@@ -886,9 +888,19 @@ impl LinearizeDfg<'_> {
+         let options = &self.dfg.options[options];
+         let data_model = match options.data_model {
+             CanonicalOptionsDataModel::Gc {} => info::CanonicalOptionsDataModel::Gc {},
+-            CanonicalOptionsDataModel::LinearMemory { memory, realloc } => {
++            CanonicalOptionsDataModel::LinearMemory {
++                memory,
++                realloc,
++                memory64,
++            } => {
++                debug_assert!(memory.is_some() || !memory64);
++                let memory = match memory.map(|mem| self.runtime_memory(mem)) {
++                    Some(memory) if memory64 => info::CanonicalMemory::Memory64(memory),
++                    Some(memory) => info::CanonicalMemory::Memory32(memory),
++                    None => info::CanonicalMemory::None,
++                };
+                 info::CanonicalOptionsDataModel::LinearMemory(LinearMemoryOptions {
+-                    memory: memory.map(|mem| self.runtime_memory(mem)),
++                    memory,
+                     realloc: realloc.map(|mem| self.runtime_realloc(mem)),
+                 })
+             }
+@@ -1216,10 +1228,12 @@ impl LinearizeDfg<'_> {
+             Trampoline::ThreadNewIndirect {
+                 instance,
+                 start_func_ty_idx,
++                context64,
+                 start_func_table_id,
+             } => info::Trampoline::ThreadNewIndirect {
+                 instance: *instance,
+                 start_func_ty_idx: *start_func_ty_idx,
++                context64: *context64,
+                 start_func_table_idx: self.runtime_table(*start_func_table_id),
+             },
+             Trampoline::ThreadResumeLater { instance } => info::Trampoline::ThreadResumeLater {
+diff --git a/crates/environ/src/component/info.rs b/crates/environ/src/component/info.rs
+index 179fd80..e496814 100644
+--- a/crates/environ/src/component/info.rs
++++ b/crates/environ/src/component/info.rs
+@@ -533,15 +533,41 @@ pub enum Export {
+     Type(TypeDef),
+ }
+ 
++#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
++/// The exact canonical memory selected by a linear-memory options bundle.
++pub enum CanonicalMemory {
++    /// No memory was required by this canonical operation.
++    None,
++    /// A memory32 memory and its runtime index.
++    Memory32(RuntimeMemoryIndex),
++    /// A memory64 memory and its runtime index.
++    Memory64(RuntimeMemoryIndex),
++}
++
+ #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+ /// Data is stored in a linear memory.
+ pub struct LinearMemoryOptions {
+-    /// The memory used by these options, if specified.
+-    pub memory: Option<RuntimeMemoryIndex>,
++    /// The selected memory and its inseparable canonical address width.
++    pub memory: CanonicalMemory,
+     /// The realloc function used by these options, if specified.
+     pub realloc: Option<RuntimeReallocIndex>,
+ }
+ 
++impl LinearMemoryOptions {
++    /// Returns the selected memory's runtime index, if any.
++    pub fn memory(&self) -> Option<RuntimeMemoryIndex> {
++        match self.memory {
++            CanonicalMemory::None => None,
++            CanonicalMemory::Memory32(index) | CanonicalMemory::Memory64(index) => Some(index),
++        }
++    }
++
++    /// Returns whether this bundle's selected memory uses memory64 addresses.
++    pub fn memory64(&self) -> bool {
++        matches!(self.memory, CanonicalMemory::Memory64(_))
++    }
++}
++
+ /// The data model for objects that are not unboxed in locals.
+ #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+ pub enum CanonicalOptionsDataModel {
+@@ -583,7 +609,15 @@ impl CanonicalOptions {
+     pub fn memory(&self) -> Option<RuntimeMemoryIndex> {
+         match self.data_model {
+             CanonicalOptionsDataModel::Gc {} => None,
+-            CanonicalOptionsDataModel::LinearMemory(opts) => opts.memory,
++            CanonicalOptionsDataModel::LinearMemory(opts) => opts.memory(),
++        }
++    }
++
++    /// Returns whether these options use the memory64 canonical ABI.
++    pub fn memory64(&self) -> bool {
++        match self.data_model {
++            CanonicalOptionsDataModel::Gc {} => false,
++            CanonicalOptionsDataModel::LinearMemory(opts) => opts.memory64(),
+         }
+     }
+ }
+@@ -1166,6 +1200,8 @@ pub enum Trampoline {
+         /// The core function type that the thread's start function must have,
+         /// as declared by the `thread.new-indirect` built-in.
+         start_func_ty_idx: ModuleInternedTypeIndex,
++        /// Whether the declared start-function context is an `i64`.
++        context64: bool,
+         /// The index of the table that stores the start function.
+         start_func_table_idx: RuntimeTableIndex,
+     },
+diff --git a/crates/environ/src/component/intrinsic.rs b/crates/environ/src/component/intrinsic.rs
+index 55306a8..e2fbbb3 100644
+--- a/crates/environ/src/component/intrinsic.rs
++++ b/crates/environ/src/component/intrinsic.rs
+@@ -39,6 +39,14 @@ macro_rules! for_each_unsafe_intrinsic {
+             "context-set-i32-0" => ContextSetI32_0 : context_set_i32_0(val: u32);
+             "context-get-i32-1" => ContextGetI32_1 : context_get_i32_1() -> u32;
+             "context-set-i32-1" => ContextSetI32_1 : context_set_i32_1(val: u32);
++
++            // Keep these after all stock Wasmtime 48.0.1 variants so the
++            // existing serialized discriminants remain stable within Parru's
++            // explicitly versioned patched artifact format.
++            "context-get-i64-0" => ContextGetI64_0 : context_get_i64_0() -> u64;
++            "context-set-i64-0" => ContextSetI64_0 : context_set_i64_0(val: u64);
++            "context-get-i64-1" => ContextGetI64_1 : context_get_i64_1() -> u64;
++            "context-set-i64-1" => ContextSetI64_1 : context_set_i64_1(val: u64);
+         }
+     };
+ }
+diff --git a/crates/environ/src/component/thread_transparency.rs b/crates/environ/src/component/thread_transparency.rs
+index 6d47163..91f3521 100644
+--- a/crates/environ/src/component/thread_transparency.rs
++++ b/crates/environ/src/component/thread_transparency.rs
+@@ -214,7 +214,11 @@ fn core_def_callable(def: &CoreDef) -> CoreCallable {
+             UnsafeIntrinsic::ContextGetI32_0
+             | UnsafeIntrinsic::ContextSetI32_0
+             | UnsafeIntrinsic::ContextGetI32_1
+-            | UnsafeIntrinsic::ContextSetI32_1 => CoreCallable::ContextAccess,
++            | UnsafeIntrinsic::ContextSetI32_1
++            | UnsafeIntrinsic::ContextGetI64_0
++            | UnsafeIntrinsic::ContextSetI64_0
++            | UnsafeIntrinsic::ContextGetI64_1
++            | UnsafeIntrinsic::ContextSetI64_1 => CoreCallable::ContextAccess,
+ 
+             // Unsafe intrinsics can't access thread state.
+             UnsafeIntrinsic::StoreDataAddress
+diff --git a/crates/environ/src/component/translate.rs b/crates/environ/src/component/translate.rs
+index 79404b4..b938b7c 100644
+--- a/crates/environ/src/component/translate.rs
++++ b/crates/environ/src/component/translate.rs
+@@ -302,10 +302,12 @@ enum LocalInitializer<'data> {
+     ContextGet {
+         func: ModuleInternedTypeIndex,
+         i: u32,
++        ty: WasmValType,
+     },
+     ContextSet {
+         func: ModuleInternedTypeIndex,
+         i: u32,
++        ty: WasmValType,
+     },
+     ThreadIndex {
+         func: ModuleInternedTypeIndex,
+@@ -920,8 +922,7 @@ impl<'a, 'data> Translator<'a, 'data> {
+                     match ty? {
+                         wasmparser::ComponentType::Resource { rep, dtor } => {
+                             let rep = self.types.convert_valtype(rep)?;
+-                            // FIXME(#4311): needs more support elsewhere for
+-                            // memory64 to avoid panicking throughout Wasmtime.
++                            // Component Model resource handles currently require `i32` rep.
+                             if rep != WasmValType::I32 {
+                                 bail!("resources represented by `{rep}` are not supported yet");
+                             }
+@@ -1329,20 +1330,16 @@ impl<'a, 'data> Translator<'a, 'data> {
+                             LocalInitializer::ErrorContextDrop { func }
+                         }
+                         wasmparser::CanonicalFunction::ContextGet { slot, ty } => {
+-                            if ty != wasmparser::ValType::I32 {
+-                                bail!("unsupported context.get type: {ty:?}");
+-                            }
++                            let ty = self.types.convert_valtype(ty)?;
+                             let func = self.core_func_signature(core_func_index)?;
+                             core_func_index += 1;
+-                            LocalInitializer::ContextGet { i: slot, func }
++                            LocalInitializer::ContextGet { i: slot, func, ty }
+                         }
+                         wasmparser::CanonicalFunction::ContextSet { slot, ty } => {
+-                            if ty != wasmparser::ValType::I32 {
+-                                bail!("unsupported context.set type: {ty:?}");
+-                            }
++                            let ty = self.types.convert_valtype(ty)?;
+                             let func = self.core_func_signature(core_func_index)?;
+                             core_func_index += 1;
+-                            LocalInitializer::ContextSet { i: slot, func }
++                            LocalInitializer::ContextSet { i: slot, func, ty }
+                         }
+                         wasmparser::CanonicalFunction::ThreadIndex => {
+                             let func = self.core_func_signature(core_func_index)?;
+diff --git a/crates/environ/src/component/translate/inline.rs b/crates/environ/src/component/translate/inline.rs
+index 98147ea..f487148 100644
+--- a/crates/environ/src/component/translate/inline.rs
++++ b/crates/environ/src/component/translate/inline.rs
+@@ -47,7 +47,7 @@
+ 
+ use crate::component::dfg::ExportItem;
+ use crate::component::translate::*;
+-use crate::{EntityType, Memory};
++use crate::{EntityType, Memory, WasmValType};
+ use core::str::FromStr;
+ use std::borrow::Cow;
+ use wasmparser::component_types::{ComponentAnyTypeId, ComponentCoreModuleTypeId};
+@@ -1100,21 +1100,25 @@ impl<'a> Inliner<'a> {
+                 ));
+                 frame.funcs.push((*func, dfg::CoreDef::Trampoline(index)));
+             }
+-            ContextGet { func, i } => {
+-                let intrinsic = match i {
+-                    0 => UnsafeIntrinsic::ContextGetI32_0,
+-                    1 => UnsafeIntrinsic::ContextGetI32_1,
+-                    _ => unreachable!(),
++            ContextGet { func, i, ty } => {
++                let intrinsic = match (ty, i) {
++                    (WasmValType::I32, 0) => UnsafeIntrinsic::ContextGetI32_0,
++                    (WasmValType::I32, 1) => UnsafeIntrinsic::ContextGetI32_1,
++                    (WasmValType::I64, 0) => UnsafeIntrinsic::ContextGetI64_0,
++                    (WasmValType::I64, 1) => UnsafeIntrinsic::ContextGetI64_1,
++                    _ => bail!("invalid context.get type or slot after validation"),
+                 };
+                 frame
+                     .funcs
+                     .push((*func, dfg::CoreDef::UnsafeIntrinsic(*func, intrinsic)));
+             }
+-            ContextSet { func, i } => {
+-                let intrinsic = match i {
+-                    0 => UnsafeIntrinsic::ContextSetI32_0,
+-                    1 => UnsafeIntrinsic::ContextSetI32_1,
+-                    _ => unreachable!(),
++            ContextSet { func, i, ty } => {
++                let intrinsic = match (ty, i) {
++                    (WasmValType::I32, 0) => UnsafeIntrinsic::ContextSetI32_0,
++                    (WasmValType::I32, 1) => UnsafeIntrinsic::ContextSetI32_1,
++                    (WasmValType::I64, 0) => UnsafeIntrinsic::ContextSetI64_0,
++                    (WasmValType::I64, 1) => UnsafeIntrinsic::ContextSetI64_1,
++                    _ => bail!("invalid context.set type or slot after validation"),
+                 };
+                 frame
+                     .funcs
+@@ -1131,9 +1135,14 @@ impl<'a> Inliner<'a> {
+             }
+             ThreadNewIndirect {
+                 func,
+-                start_func_table_index,
+                 start_func_ty,
++                start_func_table_index,
+             } => {
++                let context64 = match types.module_types_builder().unwrap_func(*func)?.params() {
++                    [WasmValType::I32, WasmValType::I32] => false,
++                    [WasmValType::I32, WasmValType::I64] => true,
++                    _ => unreachable!("thread.new-indirect was validated before translation"),
++                };
+                 let table_export = frame.tables[*start_func_table_index]
+                     .clone()
+                     .map_index(|i| match i {
+@@ -1147,6 +1156,7 @@ impl<'a> Inliner<'a> {
+                     dfg::Trampoline::ThreadNewIndirect {
+                         instance: frame.instance,
+                         start_func_ty_idx: *start_func_ty,
++                        context64,
+                         start_func_table_id: table_id,
+                     },
+                 ));
+@@ -1623,9 +1633,13 @@ impl<'a> Inliner<'a> {
+         let data_model = match options.data_model {
+             DataModel::Gc {} => dfg::CanonicalOptionsDataModel::Gc {},
+             DataModel::LinearMemory { memory, realloc } => {
++                let memory64 = memory
++                    .as_ref()
++                    .is_some_and(|(_, ty)| ty.idx_type == crate::IndexType::I64);
+                 dfg::CanonicalOptionsDataModel::LinearMemory {
+                     memory: memory.map(|(export, _)| self.result.memories.push(export)),
+                     realloc: realloc.map(|def| self.result.reallocs.push(def)),
++                    memory64,
+                 }
+             }
+         };
+diff --git a/crates/environ/src/fact.rs b/crates/environ/src/fact.rs
+index 06fb74d..b961cf4 100644
+--- a/crates/environ/src/fact.rs
++++ b/crates/environ/src/fact.rs
+@@ -771,8 +771,8 @@ impl<'a> Module<'a> {
+     /// Imports the `context.get` intrinsic for the `slot`th context slot.
+     fn import_context_get(&mut self, slot: usize) -> FuncIndex {
+         let intrinsic = match slot {
+-            0 => UnsafeIntrinsic::ContextGetI32_0,
+-            1 => UnsafeIntrinsic::ContextGetI32_1,
++            0 => UnsafeIntrinsic::ContextGetI64_0,
++            1 => UnsafeIntrinsic::ContextGetI64_1,
+             _ => unreachable!(),
+         };
+         self.import_unsafe_intrinsic(intrinsic, &format!("get{slot}"))
+@@ -781,8 +781,8 @@ impl<'a> Module<'a> {
+     /// Imports the `context.set` intrinsic for the `slot`th context slot.
+     fn import_context_set(&mut self, slot: usize) -> FuncIndex {
+         let intrinsic = match slot {
+-            0 => UnsafeIntrinsic::ContextSetI32_0,
+-            1 => UnsafeIntrinsic::ContextSetI32_1,
++            0 => UnsafeIntrinsic::ContextSetI64_0,
++            1 => UnsafeIntrinsic::ContextSetI64_1,
+             _ => unreachable!(),
+         };
+         self.import_unsafe_intrinsic(intrinsic, &format!("set{slot}"))
+diff --git a/crates/environ/src/fact/signature.rs b/crates/environ/src/fact/signature.rs
+index a6e7439..41265c4 100644
+--- a/crates/environ/src/fact/signature.rs
++++ b/crates/environ/src/fact/signature.rs
+@@ -158,15 +158,13 @@ impl ComponentTypesBuilder {
+             }
+         };
+ 
++        let lower_ptr_ty = lower.options.data_model.unwrap_memory().ptr();
+         let lower_ty = &self[lower.ty];
+         let lower_result_tys = &self[lower_ty.results];
+         let results = if lower.options.async_ {
+-            // Add return pointer
+-            //
+-            // FIXME(#4311): the return pointer points into the caller's
+-            // memory, so this should be the lower side's pointer type.
++            // The return pointer points into the caller's memory.
+             if !lower_result_tys.types.is_empty() {
+-                params.push(lift_ptr_ty);
++                params.push(lower_ptr_ty);
+             }
+             Vec::new()
+         } else {
+@@ -177,12 +175,8 @@ impl ComponentTypesBuilder {
+             ) {
+                 Some(list) => list,
+                 None => {
+-                    // Add return pointer
+-                    //
+-                    // FIXME(#4311): the return pointer points into the
+-                    // caller's memory, so this should be the lower side's
+-                    // pointer type.
+-                    params.push(lift_ptr_ty);
++                    // The return pointer points into the caller's memory.
++                    params.push(lower_ptr_ty);
+                     Vec::new()
+                 }
+             }
+diff --git a/crates/environ/src/fact/trampoline.rs b/crates/environ/src/fact/trampoline.rs
+index 5d03053..cc881f0 100644
+--- a/crates/environ/src/fact/trampoline.rs
++++ b/crates/environ/src/fact/trampoline.rs
+@@ -3136,17 +3136,12 @@ impl<'a, 'b> Compiler<'a, 'b> {
+                 self.ptr_add(dst_mem_opts);
+                 self.instruction(LocalSet(cur_dst_ptr.idx));
+ 
+-                // Update the remaining count, falling through to break out if it's zero
+-                // now.
+-                //
+-                // FIXME(#4311): needs memory64 treatment, `remaining` is an
+-                // i32 but this uses pointer-width instructions for a 64-bit
+-                // source memory
++                // Update the `i32` remaining element count, looping until zero.
+                 self.instruction(LocalGet(remaining.idx));
+-                self.ptr_iconst(src_mem_opts, -1);
+-                self.ptr_add(src_mem_opts);
++                self.instruction(I32Const(-1));
++                self.instruction(I32Add);
+                 self.instruction(LocalTee(remaining.idx));
+-                self.ptr_br_if(src_mem_opts, 0);
++                self.instruction(BrIf(0));
+                 self.instruction(End); // end of loop
+ 
+                 self.free_temp_local(cur_dst_ptr);
+@@ -3948,7 +3943,7 @@ impl<'a, 'b> Compiler<'a, 'b> {
+         for slot in 0..NUM_COMPONENT_CONTEXT_SLOTS {
+             let get = self.module.import_context_get(slot);
+             self.instruction(Call(get.as_u32()));
+-            saved.push(self.local_set_new_tmp(ValType::I32));
++            saved.push(self.local_set_new_tmp(ValType::I64));
+         }
+         saved
+     }
+@@ -3960,7 +3955,7 @@ impl<'a, 'b> Compiler<'a, 'b> {
+         }
+         for slot in 0..NUM_COMPONENT_CONTEXT_SLOTS {
+             let set = self.module.import_context_set(slot);
+-            self.instruction(I32Const(0));
++            self.instruction(I64Const(0));
+             self.instruction(Call(set.as_u32()));
+         }
+     }
+diff --git a/crates/environ/src/vmoffsets.rs b/crates/environ/src/vmoffsets.rs
+index 360bdec..6b4ff14 100644
+--- a/crates/environ/src/vmoffsets.rs
++++ b/crates/environ/src/vmoffsets.rs
+@@ -76,7 +76,7 @@ macro_rules! define_vm_type_offsets {
+     // back down into four bytes.
+     (@size ($p:expr) NonZeroU32) => { 4u32 };
+     (@size ($p:expr) Option < VMGcRef >) => { 4u32 };
+-    (@size ($p:expr) [u32; $n:expr]) => { 4u32 * u32::try_from($n).unwrap() };
++    (@size ($p:expr) [u64; $n:expr]) => { 8u32 * u32::try_from($n).unwrap() };
+     (@size ($p:expr) VMSharedTypeIndex) => { u32::from(($p).size_of_vmshared_type_index()) };
+     (@size ($p:expr) DefinedTableIndex) => { 4u32 };
+     (@size ($p:expr) DefinedMemoryIndex) => { 4u32 };
+@@ -133,7 +133,7 @@ macro_rules! define_vm_type_offsets {
+     (@align ($p:expr) u8) => { 1u32 };
+     (@align ($p:expr) NonZeroU32) => { 4u32 };
+     (@align ($p:expr) Option < VMGcRef >) => { 4u32 };
+-    (@align ($p:expr) [u32; $n:expr]) => { 4u32 };
++    (@align ($p:expr) [u64; $n:expr]) => { 8u32 };
+     (@align ($p:expr) VMSharedTypeIndex) => { u32::from(($p).align_of_vmshared_type_index()) };
+     (@align ($p:expr) DefinedTableIndex) => { 4u32 };
+     (@align ($p:expr) DefinedMemoryIndex) => { 4u32 };
+diff --git a/crates/environ/src/vmtypes.rs b/crates/environ/src/vmtypes.rs
+index e02f763..827afde 100644
+--- a/crates/environ/src/vmtypes.rs
++++ b/crates/environ/src/vmtypes.rs
+@@ -361,6 +361,12 @@ macro_rules! for_each_vm_type {
+                 /// Current stack limit of the wasm module.
+                 ///
+                 /// For more information see `crates/cranelift/src/lib.rs`.
++                /// The `context.{get,set}` values for the current thread in the component
++                /// model. Both i32 and i64 guest context values use full-width u64 storage.
++                /// Lives in the leading 64-bit group for 32-bit host alignment parity.
++                #[indexed]
++                pub component_context: UnsafeCell<[u64; NUM_COMPONENT_CONTEXT_SLOTS]>,
++
+                 pub stack_limit: UnsafeCell<usize>,
+ 
+                 /// The `VMMemoryDefinition` for this store's GC heap.
+@@ -454,18 +460,6 @@ macro_rules! for_each_vm_type {
+                 #[aggregate]
+                 pub async_guard_range: Range<*mut u8>,
+ 
+-                /// The `context.{get,set}` values for the current thread in the component
+-                /// model. This is only used for `component-model-async` and slot[1] is only
+-                /// used for `component-model-threading`. Despite the conditional use nature
+-                /// this is unconditionally present as it avoids the need to make logic in
+-                /// `VMOffsets` conditional.
+-                ///
+-                /// This is saved/restored when threads are swapped in the component model.
+-                ///
+-                /// NB: `UnsafeCell` because JIT code writes to the slots.
+-                #[indexed]
+-                pub component_context: UnsafeCell<[u32; NUM_COMPONENT_CONTEXT_SLOTS]>,
+-
+                 /// JIT-visible current thread for the component model's sync-to-sync
+                 /// adapter fast path.
+                 ///
+@@ -832,7 +826,7 @@ macro_rules! for_each_vm_type {
+             /// real thread, it walks the `parent` chain to materialize thread state (see
+             /// `StoreOpaque::force_current_thread`).
+             #[derive(Debug)]
+-            #[repr(C)]
++            #[repr(C, align(8))]
+             #[snake_name = vm_deferred_thread]
+             pub struct VMDeferredThread {
+                 /// The previous value of `VMStoreContext::current_thread`.
+@@ -847,7 +841,7 @@ macro_rules! for_each_vm_type {
+                 /// The caller thread's `context.{get,set}` slots, saved on entry and
+                 /// restored on the fast-path exit (or recovered while forcing).
+                 #[indexed]
+-                pub saved_context: [u32; NUM_COMPONENT_CONTEXT_SLOTS],
++                pub saved_context: [u64; NUM_COMPONENT_CONTEXT_SLOTS],
+ 
+                 /// `VMStoreContext::lazy_lenders_len` as of this frame's push, so
+                 /// that the lends this frame recorded are everything at or after it.

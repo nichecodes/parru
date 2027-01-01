@@ -1,0 +1,49 @@
+/// Official non-POSIX WASI 0.3.3 randomness primitives permitted across the
+/// Parru Host <-> Privileged L4-OS boundary.
+package wasi:random@0.3.3;
+
+/// One-time pseudo-random 128-bit seed for hash-map DoS resistance
+/// (e.g., Rust SipHash and CPython hash randomization).
+@since(version = 0.3.0)
+interface insecure-seed {
+  /// Return a 128-bit pseudo-random seed value.
+  @since(version = 0.3.0)
+  get-insecure-seed: func() -> tuple<u64, u64>;
+}
+
+/// Non-cryptographic pseudo-random byte and integer generator.
+@since(version = 0.3.0)
+interface insecure {
+  /// Return up to `max-len` non-cryptographic pseudo-random bytes.
+  /// May return fewer bytes than requested; returns empty when `max-len == 0`.
+  @since(version = 0.3.0)
+  get-insecure-random-bytes: func(max-len: u64) -> list<u8>;
+
+  /// Return a non-cryptographic pseudo-random `u64`.
+  @since(version = 0.3.0)
+  get-insecure-random-u64: func() -> u64;
+}
+
+/// Cryptographically-secure random byte and integer generator (CSPRNG).
+@since(version = 0.3.0)
+interface random {
+  /// Return up to `max-len` cryptographically-secure random bytes.
+  /// Must not block; may return fewer bytes than requested; returns empty when
+  /// `max-len == 0`.
+  @since(version = 0.3.0)
+  get-random-bytes: func(max-len: u64) -> list<u8>;
+
+  /// Return a cryptographically-secure random `u64`.
+  @since(version = 0.3.0)
+  get-random-u64: func() -> u64;
+}
+
+@since(version = 0.3.0)
+world imports {
+  @since(version = 0.3.0)
+  import random;
+  @since(version = 0.3.0)
+  import insecure;
+  @since(version = 0.3.0)
+  import insecure-seed;
+}

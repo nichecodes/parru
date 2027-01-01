@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "parru-l4os-component"
+version = "0.1.0-alpha.1"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.102"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+parru-l4os = { path = "../parru-l4os", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = false

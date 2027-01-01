@@ -1,0 +1,88 @@
+package parru:l4@0.3.0;
+
+/// Synchronous probes for the two-compartment test harness. Only the CPython
+/// shells implement the production session interface in parru:repl.
+interface diagnostic-os {
+  record arena-info {
+    name: string,
+    allocated-bytes: u64,
+    capacity-bytes: u64,
+  }
+  /// Zero denotes idle. At most one command runs in the cooperative Store.
+  current-task: func() -> u64;
+  active-task-count: func() -> u32;
+  begin-task: func() -> u64;
+  end-task: func(task: u64);
+  check-interrupt: func() -> bool;
+  set-interrupt: func(interrupted: bool);
+  monotonic-now-ns: func() -> u64;
+  hash-seed-xor: func() -> u64;
+  self-test: func(payload-len: u32) -> u64;
+  seal-payload: func(label: string, payload: list<u8>) -> result<list<u8>, string>;
+  inspect-arenas: func() -> list<arena-info>;
+}
+
+/// Fixed commands exercise scalar transfers and cross-memory canonical ABI
+/// calls. Inputs are UTF-8 and limited to 4096 bytes, including whitespace.
+interface commands {
+  record session-arena-info {
+    name: string,
+    allocated-bytes: u64,
+    capacity-bytes: u64,
+  }
+  record native-eval-response {
+    cell-id: u64,
+    execution-count: u64,
+    value: s64,
+    l4-checksum: u64,
+    policy-code: s32,
+    summary: string,
+    sealed: list<u8>,
+  }
+  record native-telemetry {
+    uptime-ns: u64,
+    cells-executed: u64,
+    last-value: s64,
+    linear-memory-bytes: u64,
+    arenas: list<session-arena-info>,
+  }
+  cmd-reset: func();
+  cmd-push-u64: func(word: u64, byte-len: u32);
+  eval-cell-cmd: func(cell-id: u64) -> u64;
+  eval-native: func(cell-id: u64, code: string) -> result<native-eval-response, string>;
+  telemetry-native: func() -> native-telemetry;
+  last-eval-count: func() -> u64;
+  last-eval-value: func() -> s64;
+  last-l4-checksum: func() -> u64;
+  last-policy-code: func() -> s32;
+  last-eval-flags: func() -> u32;
+  /// Pre-signal the next command only if it has this cell id. A nonmatching
+  /// turn consumes the signal. Return 0 on acceptance, 1 on conflict, 2 on repeat.
+  cancel: func(cell-id: u64) -> u32;
+  reset-state: func(clear-namespace: bool) -> u32;
+  telemetry-uptime-ns: func() -> u64;
+  telemetry-cells: func() -> u64;
+  telemetry-last-value: func() -> s64;
+  telemetry-memory-bytes: func() -> u64;
+  telemetry-active-tasks: func() -> u32;
+  telemetry-interrupt-pending: func() -> u32;
+}
+
+world diagnostic-kernel {
+  import wasi:clocks/types@0.3.3;
+  import wasi:clocks/monotonic-clock@0.3.3;
+  import wasi:random/random@0.3.3;
+  export diagnostic-os;
+}
+
+world diagnostic-user {
+  import diagnostic-os;
+  export commands;
+}
+
+world diagnostic-guest {
+  import wasi:clocks/types@0.3.3;
+  import wasi:clocks/monotonic-clock@0.3.3;
+  import wasi:random/random@0.3.3;
+  export commands;
+}

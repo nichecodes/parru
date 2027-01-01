@@ -1,0 +1,55 @@
+diff --git a/crates/environ/src/component/translate.rs b/crates/environ/src/component/translate.rs
+index 0000000000..1111111111 100644
+--- a/crates/environ/src/component/translate.rs
++++ b/crates/environ/src/component/translate.rs
+@@ -1080,7 +1080,7 @@ impl<'data> Translator<'_, 'data, '_, '_> {
+                         }
+                         wasmparser::CanonicalFunction::ThreadSpawnRef { .. }
+                         | wasmparser::CanonicalFunction::ThreadSpawnIndirect { .. }
+-                        | wasmparser::CanonicalFunction::ThreadAvailableParallelism => {
++                        | wasmparser::CanonicalFunction::ThreadAvailableParallelism { .. } => {
+                             bail!("unsupported intrinsic")
+                         }
+                         wasmparser::CanonicalFunction::BackpressureInc => {
+@@ -1794,7 +1794,6 @@ impl<'data> Translator<'_, 'data, '_, '_> {
+         let mut callback = None;
+         let mut memory = None;
+         let mut realloc = None;
+-        let mut gc = false;
+ 
+         for opt in opts {
+             match opt {
+@@ -1824,20 +1823,6 @@ impl<'data> Translator<'_, 'data, '_, '_> {
+                     let idx = FuncIndex::from_u32(*idx);
+                     callback = Some(idx);
+                 }
+-                wasmparser::CanonicalOption::CoreType(idx) => {
+-                    if cfg!(debug_assertions) {
+-                        let types = self.validator.types(0).unwrap();
+-                        let core_ty_id = types.core_type_at_in_component(*idx).unwrap_sub();
+-                        let interned = self
+-                            .types
+-                            .module_types_builder()
+-                            .intern_type(types, core_ty_id)?;
+-                        debug_assert_eq!(interned, core_type);
+-                    }
+-                }
+-                wasmparser::CanonicalOption::Gc => {
+-                    gc = true;
+-                }
+             }
+         }
+ 
+@@ -1847,11 +1832,7 @@ impl<'data> Translator<'_, 'data, '_, '_> {
+             async_,
+             callback,
+             core_type,
+-            data_model: if gc {
+-                LocalDataModel::Gc {}
+-            } else {
+-                LocalDataModel::LinearMemory { memory, realloc }
+-            },
++            data_model: LocalDataModel::LinearMemory { memory, realloc },
+         })
+     }
+ 

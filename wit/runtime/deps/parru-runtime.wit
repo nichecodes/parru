@@ -1,0 +1,142 @@
+/// Parru bounded structured runtime output and event stream interface.
+///
+/// Replaces POSIX `wasi:cli/stdout`, `wasi:cli/stderr`, and terminal streams
+/// (all strictly forbidden across the runtime WIT boundary). Every byte emitted through
+/// this interface is subject to the Host's sticky aggregate output budget and piped
+/// directly through `secretspec 0.22`'s `RedactionStream` before reaching host
+/// terminal IPython, Python SDK callers, or stateless FastMCP responses.
+package parru:runtime@0.3.0;
+
+/// Bounded structured stdout, stderr, rich MIME display, and telemetry streams.
+interface io {
+  /// Standard output vs standard error logical stream separation.
+  enum stream-kind {
+    stdout,
+    stderr,
+  }
+
+  /// Severity level for structured guest-to-host diagnostic events.
+  enum event-severity {
+    trace,
+    debug,
+    info,
+    warn,
+    error,
+  }
+
+  /// Rich MIME-typed display representation (e.g., `text/plain`, `text/markdown`,
+  /// `application/json`, `image/png`) rendered by host terminal IPython or returned
+  /// by stateless FastMCP after `RedactionStream` filtering.
+  record mime-item {
+    mime-type: string,
+    data: list<u8>,
+  }
+
+  /// Structured telemetry/log event emitted by the L4-OS or guest runtime.
+  record structured-event {
+    severity: event-severity,
+    /// Logical subsystem target (e.g., `parru.l4os.sched`, `parru.cpython.gc`).
+    target: string,
+    message: string,
+    /// Optional UTF-8 JSON object string carrying structured key/value fields.
+    fields-json: option<string>,
+    /// Monotonic nanosecond timestamp at emission.
+    timestamp-monotonic-ns: u64,
+  }
+
+  /// Live accounting snapshot of the Host's sticky aggregate output budget and
+  /// `secretspec 0.22` `RedactionStream` activity.
+  record budget-status {
+    written-bytes: u64,
+    limit-bytes: u64,
+    remaining-bytes: u64,
+    truncated: bool,
+    /// Count of secret spans scrubbed by the Host `RedactionStream` in this turn.
+    redactions-applied: u64,
+  }
+
+  /// Typed runtime output stream failure categories.
+  enum io-error-code {
+    budget-exceeded,
+    closed,
+    invalid-input,
+    cancelled,
+    internal,
+  }
+
+  /// Structured runtime I/O error.
+  record io-error {
+    code: io-error-code,
+    message: string,
+  }
+
+  /// Write a bounded byte slice to `stdout` or `stderr`.
+  /// Enforces sticky aggregate budget without partial overflow writes and routes
+  /// bytes immediately through Host `secretspec 0.22` `RedactionStream`.
+  write-chunk: func(kind: stream-kind, data: list<u8>) -> result<u64, io-error>;
+
+  /// Open a native Component Model 0.3 backpressured `stream<u8>` piped directly
+  /// into Host `secretspec 0.22` `RedactionStream`. Resolves to total accepted
+  /// bytes once the stream closes or trips the sticky budget.
+  open-output-stream: func(
+    kind: stream-kind,
+    data: stream<u8>,
+  ) -> future<result<u64, io-error>>;
+
+  /// Emit a rich MIME display bundle (e.g., IPython `display()` / `_repr_pretty_`),
+  /// bounded by the session output budget and filtered by `RedactionStream`.
+  emit-display: func(
+    items: list<mime-item>,
+    transient-id: option<string>,
+  ) -> result<_, io-error>;
+
+  /// Emit a structured diagnostic event routed through Host redaction and logging.
+  emit-event: func(event: structured-event) -> result<_, io-error>;
+
+  /// Cooperatively flush buffered output through `RedactionStream` to the active
+  /// host terminal IPython or FastMCP consumer.
+  flush: async func() -> result<_, io-error>;
+
+  /// Inspect the remaining sticky output budget and redaction counters.
+  budget: func() -> budget-status;
+
+  // Compatibility raw I/O, interrupt, and sandboxed child-process operations.
+  record child-wait-result {
+    status: s32,
+    exit-code: s32,
+    stdout: list<u8>,
+    stderr: list<u8>,
+  }
+
+  write-bytes: func(kind: s32, data: list<u8>) -> s64;
+
+  read-stdin: func(max-len: u64) -> list<u8>;
+
+  sleep-ns: func(ns: u64);
+
+  child-spawn: func(
+    argv-json: string,
+    cwd: string,
+    env-json: string,
+    sys-path-json: string,
+  ) -> s64;
+
+  child-stdin-write: func(
+    handle: s64,
+    data: list<u8>,
+  ) -> s64;
+
+  child-stdin-close: func(handle: s64) -> s32;
+
+  child-poll: func(handle: s64) -> s32;
+
+  /// Cancel only this sandbox child. Signals 15 and 9 map to negative exit
+  /// codes on collection. An already completed child retains its result.
+  child-cancel: func(handle: s64, signal: s32) -> s32;
+
+  child-wait: func(handle: s64) -> child-wait-result;
+
+  check-interrupt: func() -> bool;
+
+  set-interrupt: func(value: bool);
+}

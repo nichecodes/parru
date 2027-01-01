@@ -1,0 +1,63 @@
+[workspace]
+members = [
+    "crates/parru-vm-alloc",
+    "crates/parru-l4os",
+    "crates/parru-os",
+    "crates/parru-py",
+    "crates/parru-runtime",
+]
+exclude = ["crates/parru-l4os-component", "crates/parru-user-guest", "target/wasmtime-cm64-src"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0-alpha.1"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.102"
+
+[workspace.dependencies]
+blake3 = "=1.8.7"
+duckdb = { version = "=1.20001.0", default-features = false, features = ["uuid"] }
+file-lease = "=0.2.1"
+fjall = { version = ">=4.0.0-rc.1", git = "https://github.com/fjall-rs/fjall", rev = "e3cefdbfb" }
+pyo3 = { version = "=0.30.1", features = ["abi3-py315"] }
+rustix = { version = "=1.1.7", features = ["fs", "mm", "param"] }
+secretspec = { version = "=0.22.0", default-features = false }
+secretspec-derive = "=0.22.0"
+secretspec-ipc = "=0.22.0"
+serde_json = "=1.0.154"
+sha2 = "=0.11.1"
+toml = "=1.2.3"
+uuid = { version = "=1.29.3", features = ["v7"] }
+uv-cache = "=0.0.110"
+uv-distribution-filename = "=0.0.110"
+uv-normalize = "=0.0.110"
+uv-pep440 = "=0.0.110"
+uv-pep508 = "=0.0.110"
+uv-platform-tags = "=0.0.110"
+uv-pypi-types = "=0.0.110"
+uv-python-interpreter = "=0.0.110"
+wasmtime = { git = "https://github.com/bytecodealliance/wasmtime.git", rev = "02fda6edc6f58d9fbaeebe7f5711824af3da7781", default-features = false }
+wasmtime-wasi = { git = "https://github.com/bytecodealliance/wasmtime.git", rev = "02fda6edc6f58d9fbaeebe7f5711824af3da7781", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[profile.dev.package.libduckdb-sys]
+opt-level = 2
+debug = false
+
+[patch."https://github.com/bytecodealliance/wasmtime.git"]
+wasmtime = { path = "target/wasmtime-cm64-src/crates/wasmtime" }
+wasmtime-environ = { path = "target/wasmtime-cm64-src/crates/environ" }
+wasmtime-internal-cranelift = { path = "target/wasmtime-cm64-src/crates/cranelift" }
+wasmtime-internal-component-macro = { path = "target/wasmtime-cm64-src/crates/component-macro" }
+
+[patch.crates-io]
+regalloc2 = { git = "https://github.com/bytecodealliance/regalloc2.git", rev = "aa0144fa9a0d9a7b469ee9b5684c6fa0689e0fd9" }
+wasm-encoder = { git = "https://github.com/bytecodealliance/wasm-tools.git", rev = "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c" }
+wasm-metadata = { git = "https://github.com/bytecodealliance/wasm-tools.git", rev = "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c" }
+wasmparser = { git = "https://github.com/bytecodealliance/wasm-tools.git", rev = "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c" }
+wasmprinter = { git = "https://github.com/bytecodealliance/wasm-tools.git", rev = "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c" }
+wast = { git = "https://github.com/bytecodealliance/wasm-tools.git", rev = "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c" }
+wat = { git = "https://github.com/bytecodealliance/wasm-tools.git", rev = "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c" }
+wit-component = { git = "https://github.com/bytecodealliance/wasm-tools.git", rev = "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c" }
+wit-parser = { git = "https://github.com/bytecodealliance/wasm-tools.git", rev = "c42b6f1e79b4aa64cc5fa570d4bcaba3139a5f2c" }

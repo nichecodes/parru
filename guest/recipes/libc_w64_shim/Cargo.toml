@@ -1,0 +1,17 @@
+[package]
+name = "libc"
+version = "0.2.192"
+edition = "2021"
+description = "Minimal freestanding non-Emscripten Wasm64 libc shim for Parru guest PyO3 extensions"
+
+[features]
+align = []
+const-extern-fn = []
+default = ["std"]
+extra_traits = []
+std = []
+use_std = ["std"]
+
+[lib]
+name = "libc"
+path = "src/lib.rs"

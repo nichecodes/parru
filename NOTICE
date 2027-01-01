@@ -1,0 +1,112 @@
+Parru
+Copyright 2026 The Parru Contributors
+
+===============================================================================
+PRIMARY LICENSE POLICY
+===============================================================================
+
+Parru is licensed primarily under the Apache License, Version 2.0
+(SPDX-License-Identifier: Apache-2.0). See the accompanying LICENSE file in the
+repository root for the full text of the Apache License, Version 2.0.
+
+All Parru-authored host Rust crates (`parru-vm-alloc`, `parru-l4os`,
+`parru-os`, `parru-py`, `parru-runtime`), guest Wasm64 crates
+(`parru-l4os-component`, `parru-user-guest`), Python control-plane/SDK code
+(`parru`, `datasette-agent-parru`), freestanding Wasm64 sysroot shims, formal
+ACL2/OR-Tools verification artifacts, and build/verification tooling are
+distributed under the Apache License, Version 2.0. The companion runtime wheel
+`parru-duckdb-runtime` redistributes the unmodified upstream DuckDB `2.0.1`
+shared library (`libduckdb.so` / `libduckdb.dylib`) under the upstream MIT
+License (Copyright 2018-2026 Stichting DuckDB Foundation).
+
+Where an upstream third-party dependency requires MIT terms (or is offered only
+under MIT or another permissive license), Parru applies an MIT fallback
+strictly to the extent required by that third-party dependency, while keeping
+all Parru-original code under Apache-2.0. For multi-licensed third-party
+dependencies offering Apache-2.0 alongside copyleft options (for example,
+`Apache-2.0 OR GPL-2.0-only`, `MIT OR Apache-2.0 OR LGPL-2.1-or-later`,
+`EUPL-1.2 OR MIT OR Apache-2.0`, `Apache-2.0 OR GPL-2.0-or-later`,
+`BSD-3-Clause OR GPL-2.0-only`, or `FTL OR GPL-2.0-or-later`), Parru
+explicitly elects the permissive license (`Apache-2.0`, `BSD-3-Clause`, or
+`FTL`) and does not redistribute under the copyleft alternative.
+
+===============================================================================
+THIRD-PARTY ATTRIBUTIONS AND COMPLETE INVENTORY
+===============================================================================
+
+See THIRD_PARTY_NOTICES.md for the host dependencies and the upstream
+components referenced by the optional Wasm64 guest builds. The SDK wheel includes the core guests.
+The companion runtime wheel supplies DuckDB.
+
+===============================================================================
+WEAK-COPYLEFT (MPL-2.0) SOURCE-AVAILABILITY NOTICE
+===============================================================================
+
+Binary distributions of Parru host components, Python environments, and
+precompiled Wasm64 CDN release bundles incorporate or reference components
+governed in whole or in part by the Mozilla Public License, Version 2.0
+(MPL-2.0). In accordance with Section 3.2 of the MPL-2.0, the Source Code Form
+of each MPL-2.0 covered component is made available free of charge at its
+upstream source repository listed below and in `THIRD_PARTY_NOTICES.md`,
+together with any Parru build recipes and patches in this repository:
+
+  1. astral-version-ranges (Host Rust crate, MPL-2.0)
+     Source: https://github.com/astral-sh/pubgrub
+
+  2. colored (Host Rust crate, MPL-2.0)
+     Source: https://github.com/colored-rs/colored
+
+  3. option-ext (Host Rust crate, MPL-2.0)
+     Source: https://github.com/soc/option-ext
+
+  4. hypothesis (Precompiled Wasm64 CDN bundle, MPL-2.0)
+     Source: https://github.com/HypothesisWorks/hypothesis
+
+  5. orjson (Precompiled Wasm64 CDN bundle, MPL-2.0 AND (Apache-2.0 OR MIT))
+     Source: https://github.com/ijl/orjson
+
+  6. certifi (Host Python runtime dependency, MPL-2.0)
+     Source: https://github.com/certifi/python-certifi
+
+  7. tqdm (Workspace verification Python dependency, MPL-2.0 AND MIT)
+     Source: https://github.com/tqdm/tqdm
+
+  8. pathspec (Workspace build/dev Python dependency, MPL-2.0)
+     Source: https://github.com/cpburnz/python-pathspec
+
+The complete text of the Mozilla Public License, Version 2.0 is available at:
+    https://mozilla.org/MPL/2.0/
+
+Under the MPL-2.0, source-availability obligations apply on a file-level basis
+solely to Covered Software files licensed under MPL-2.0 and do not alter the
+Apache-2.0 licensing of Parru's own source files.
+
+===============================================================================
+NOTABLE UPSTREAM ATTRIBUTIONS IN BINARY AND CDN DISTRIBUTIONS
+===============================================================================
+
+Parru redistributions also incorporate permissively licensed upstream software
+requiring copyright and license attribution, including:
+
+  - Wasmtime & Cranelift (Apache-2.0 WITH LLVM-exception)
+    https://github.com/bytecodealliance/wasmtime
+  - CPython 3.15.3 & standard library (PSF-2.0)
+    https://github.com/python/cpython
+  - DuckDB 2.0.1 (MIT, Copyright 2018-2026 Stichting DuckDB Foundation,
+    redistributed via `parru-duckdb-runtime`) and Fjall (Apache-2.0 OR MIT)
+  - AWS-LC / aws-lc-rs, rustls, BoringSSL, OpenSSL 4.1.0
+    (Apache-2.0, ISC, OpenSSL, BSD-3-Clause, MIT; `ring` appears solely in
+    non-host workspace lock metadata and is not linked into macOS/Linux host binaries)
+  - OpenBLAS, semicolon-lapack, NumPy, SciPy, Pandas, lxml, ContourPy
+    (BSD-3-Clause and companion permissive notices)
+  - LLVM libc++ (Apache-2.0 WITH LLVM-exception), OpenLibm (MIT / ISC / BSD-2-Clause),
+    SQLite 3.55.0 (Public Domain / blessing), zlib (Zlib), bzip2 (bzip2-1.0.6),
+    xz/liblzma (0BSD), zstd (BSD-3-Clause elected), FreeType (FTL elected),
+    Pillow (MIT-CMU), Matplotlib (PSF-2.0), Apache Arrow (Apache-2.0).
+
+Consult `THIRD_PARTY_NOTICES.md` for full per-component notices, versions,
+SPDX expressions, source URLs, and SHA-256 digests.
+
+The GCC configuration header guest/sysroot-w64/include_cxx/bits/c++config.h
+is distributed under its own license. See COPYING3 and COPYING.RUNTIME in
+the same directory. This source snapshot normalizes whitespace in the header.

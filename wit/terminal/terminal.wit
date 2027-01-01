@@ -1,0 +1,38 @@
+package parru:terminal@0.2.0;
+
+/// Opt-in virtual PTY interface (`ENOTTY` / `PolicyDenied` when disabled).
+/// Zero host `/dev/tty`, `/dev/ptmx`, or POSIX `ioctl` exposure.
+interface pty {
+    record termios-config {
+        icanon: bool,
+        echo: bool,
+        isig: bool,
+        icrnl: bool,
+        opost: bool,
+        vmin: u8,
+        vtime: u8,
+    }
+
+    record winsize {
+        rows: u16,
+        cols: u16,
+        xpixel: u16,
+        ypixel: u16,
+    }
+
+    enum pty-error {
+        disabled,
+        not-a-tty,
+        invalid-config,
+        buffer-full,
+    }
+
+    isatty: func() -> bool;
+    get-termios: func() -> result<termios-config, pty-error>;
+    set-termios: func(cfg: termios-config) -> result<_, pty-error>;
+    get-winsize: func() -> result<winsize, pty-error>;
+    resize: func(ws: winsize) -> result<_, pty-error>;
+    write-input: func(data: list<u8>) -> result<u64, pty-error>;
+    read-output: func(max-bytes: u64) -> result<list<u8>, pty-error>;
+    take-sigwinch: func() -> bool;
+}

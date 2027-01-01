@@ -1,0 +1,10 @@
+[package]
+name = "parru-vm-alloc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustix.workspace = true
+wasmtime = { workspace = true, features = ["runtime", "std"] }

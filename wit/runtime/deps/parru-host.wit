@@ -1,0 +1,46 @@
+// Parru v0.0.3 capability-scoped host callbacks & typed host-object resources (@0.3.0).
+// Replaces the legacy `__parru_host_fn__` child-spawn shim with native cm-async WIT.
+// Payloads use the bounded, non-recursive `TWIT\x01` binary codec (max 1 MiB per message).
+
+package parru:host@0.3.0;
+
+interface callbacks {
+  enum callback-code {
+    denied,
+    invalid,
+    too-large,
+    cancelled,
+    busy,
+    failed,
+  }
+
+  record callback-error {
+    code: callback-code,
+    message: string,
+  }
+
+  record callback-stream {
+    items: stream<list<u8>>,
+    completion: future<result<_, callback-error>>,
+  }
+
+  resource host-object {
+    call-method: async func(
+      method: string,
+      request: list<u8>,
+    ) -> result<list<u8>, callback-error>;
+  }
+
+  acquire: func(name: string)
+    -> result<host-object, callback-error>;
+
+  invoke: async func(
+    name: string,
+    request: list<u8>,
+  ) -> result<list<u8>, callback-error>;
+
+  invoke-stream: async func(
+    name: string,
+    request: list<u8>,
+  ) -> result<callback-stream, callback-error>;
+}

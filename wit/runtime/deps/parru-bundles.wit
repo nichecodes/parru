@@ -1,0 +1,143 @@
+/// Parru dynamic content-addressed Wasm64 library bundle loader interface.
+///
+/// Keeps the base freestanding CPython 3.15 user-space component small and loads
+/// verified, SHA-256 content-addressed Wasm64 native bundles (`sqlite`, `numpy`,
+/// `scipy`, `polars`, ...) on demand (`dlopen`-style) into the shared user-space
+/// Wasm64 linear memory and indirect function table.
+///
+/// Sharing user-space linear memory enables zero-copy `Py_buffer` and Arrow C
+/// Data Interface interchange between CPython 3.15, NumPy, SciPy, and Polars.
+/// Every bundle MUST pass Host SHA-256 provenance verification, strict memory64
+/// enforcement, and non-POSIX import admission BEFORE the L4-OS maps it.
+package parru:bundles@0.3.0;
+
+/// Host admission and delivery of verified content-addressed Wasm64 library bundles.
+interface loader {
+  /// Lowercase 64-character hex SHA-256 digest of a verified bundle artifact.
+  type sha256-hex = string;
+
+  /// Relocatable Wasm64 binary ABI family for a dynamically loaded library bundle.
+  enum abi-kind {
+    /// Position-independent freestanding C/C++ Wasm64 bundle (e.g., SQLite, BLAS/LAPACK).
+    wasm64-pic-c,
+    /// Position-independent Rust 1.102+ Wasm64 bundle (e.g., Polars core).
+    wasm64-pic-rust,
+    /// CPython 3.15 LP64 Wasm64 native extension module (e.g., NumPy, SciPy, Polars Python bridge).
+    wasm64-python-extension,
+  }
+
+  /// Immutable manifest descriptor for an admitted Wasm64 library bundle.
+  record bundle-descriptor {
+    /// Canonical logical bundle name (e.g., `sqlite`, `numpy`, `scipy`, `polars`).
+    name: string,
+    /// Upstream library + Parru build version string.
+    version: string,
+    /// Exact frozen SHA-256 digest verified by the Host before admission.
+    sha256: sha256-hex,
+    abi: abi-kind,
+    /// Byte length of the verified relocatable Wasm64 bundle image.
+    code-bytes: u64,
+    /// Minimum linear-memory reservation required inside the shared user-space arena.
+    min-linear-memory-bytes: u64,
+    /// Logical names of transitive admitted bundles required before initialization.
+    dependencies: list<string>,
+    /// Python importable module name exported by this bundle, if applicable.
+    exports-python-module: option<string>,
+  }
+
+  /// Relocated symbol entry exported into the shared user-space indirect table.
+  record symbol-export {
+    name: string,
+    /// 64-bit table slot index in the shared user-space Wasm64 indirect function table.
+    table-index: u64,
+    /// Structural signature hash verified before binding indirect calls.
+    signature-hash: u64,
+  }
+
+  /// Mapping geometry and exported symbol table for a verified bundle prepared for user-space.
+  record loaded-bundle-info {
+    descriptor: bundle-descriptor,
+    /// Base byte offset inside the shared user-space Wasm64 linear memory.
+    base-memory-offset: u64,
+    /// Total linear-memory bytes mapped for static data/GOT/BSS.
+    mapped-bytes: u64,
+    /// Base index allocated in the shared indirect function table.
+    table-base: u64,
+    /// Optional CPython `PyInit_<mod>` or library constructor symbol name.
+    init-symbol: option<string>,
+    symbols: list<symbol-export>,
+  }
+
+  /// Fail-closed bundle admission and loading error categories.
+  enum bundle-error-code {
+    not-found,
+    not-allowlisted,
+    digest-mismatch,
+    invalid-manifest,
+    memory32-forbidden,
+    posix-import-forbidden,
+    dependency-missing,
+    out-of-memory,
+    already-loaded,
+    internal,
+  }
+
+  /// Structured dynamic bundle loader failure.
+  record bundle-error {
+    code: bundle-error-code,
+    message: string,
+  }
+
+  /// Capability-scoped handle to a Host-admitted, SHA-256-verified Wasm64 bundle.
+  resource bundle-handle {
+    /// Inspect verified bundle metadata, memory mapping hints, and exported symbols.
+    info: func() -> loaded-bundle-info;
+
+    /// Lookup a single exported symbol by name.
+    lookup-symbol: func(name: string) -> option<symbol-export>;
+
+    /// Bounded read over the verified relocatable Wasm64 bundle image for L4-OS
+    /// relocation and mapping into shared user-space linear memory.
+    read-relocatable-image: async func(
+      offset: u64,
+      max-len: u64,
+    ) -> result<list<u8>, bundle-error>;
+  }
+
+  /// List all content-addressed Wasm64 bundles allowlisted for the current session.
+  list-admitted: func() -> list<bundle-descriptor>;
+
+  /// Inspect the verified manifest descriptor for a single bundle by logical name.
+  describe: func(name: string) -> result<bundle-descriptor, bundle-error>;
+
+  /// Request admission and loading of an allowlisted Wasm64 bundle by logical name.
+  /// When `expected-sha256` is supplied, the Host rejects mismatches fail-closed
+  /// with `bundle-error-code::digest-mismatch`.
+  request-bundle: async func(
+    name: string,
+    expected-sha256: option<sha256-hex>,
+  ) -> result<bundle-handle, bundle-error>;
+}
+
+// Trusted dynamic-linking bridge for admitted CPython kernel-world shells.
+interface dylink {
+  link-bundle: func(spec: string) -> s32;
+
+  auto-link-enabled: func() -> bool;
+
+  dlopen: func(
+    path: string,
+    %flags: s32,
+    err-ptr: u64,
+    err-cap: u64,
+  ) -> s64;
+
+  dlsym: func(
+    handle: s64,
+    symbol: string,
+    err-ptr: u64,
+    err-cap: u64,
+  ) -> u64;
+
+  dlclose: func(handle: s64) -> s32;
+}

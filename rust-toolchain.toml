@@ -1,0 +1,5 @@
+# Parru 0.0.3 MSRV is Rust 1.102 (currently nightly until 1.102 stable ships).
+[toolchain]
+channel = "nightly-2026-12-18"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

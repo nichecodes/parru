@@ -1,0 +1,50 @@
+{
+  "built_at_utc": "2026-12-30T04:26:50Z",
+  "schema": "parru.phase-f.blas-sources.v2",
+  "sources": {
+    "blis": {
+      "archive": "blis-2.1.tar.gz",
+      "build_mode": "upstream-libblis.a (--disable-system --disable-threading --disable-tls --enable-cblas --disable-sup-handling generic)",
+      "libblis_scalar_sha256": "bd3c2513541049e00bf804eaaf3e6d7f6f8e986976945a91663bd037f512bdcc",
+      "libblis_simd128_sha256": "df8110ff6631d3c61cc08f7fd06c02366b548be883025fdcfd222eb2b9e7d9e7",
+      "sha256": "901752ec596cd63421ea45a6a06a9f34491cf5ae01cea412ece05f97a2690a96",
+      "url": "https://github.com/flame/blis/archive/refs/tags/2.1.tar.gz",
+      "version": "2.1"
+    },
+    "openblas": {
+      "archive": "OpenBLAS-0.3.34.tar.gz",
+      "scalar_kernels": [
+        "kernel/generic/gemm_tcopy_4.c",
+        "kernel/generic/gemm_ncopy_4.c",
+        "kernel/generic/gemmkernel_4x4.c",
+        "kernel/generic/trsm_ltcopy_4.c",
+        "kernel/generic/trsm_kernel_LT.c",
+        "kernel/generic/dot.c",
+        "kernel/x86_64/daxpy.c"
+      ],
+      "sha256": "cd7e129868320cc2d033afa920e31202dfe0b8066a5b66661900ccc0f197dfed",
+      "simd128_kernels": [
+        "kernel/generic/gemm_tcopy_2.c",
+        "kernel/generic/gemm_ncopy_2.c",
+        "kernel/wasm/gemmkernel_wasm128.c",
+        "kernel/generic/trsm_ltcopy_2.c",
+        "kernel/wasm/trsm_kernel_LT_wasm128.c",
+        "kernel/generic/dot.c",
+        "kernel/x86_64/daxpy.c"
+      ],
+      "url": "https://github.com/OpenMathLib/OpenBLAS/archive/refs/tags/v0.3.34.tar.gz",
+      "version": "0.3.34"
+    },
+    "zlib": {
+      "archive": "target/phase-e/downloads/zlib-1.4.tar.gz",
+      "sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+      "version": "1.4"
+    }
+  },
+  "sysroot_sha256": "cc94d548075db9e30fe88680d22e2215752b768e98bed23b277eb45936a419f3",
+  "toolchain": {
+    "clang": "Debian clang version 24.0.0 (++20261228105712+7493783bf800-1~exp1~20261228225844.2561)",
+    "rust_lld": "LLD 23.1.8 (/checkout/src/llvm-project/llvm 92e03afdfa564c44fe05fac9cc43180df9a9859d)",
+    "wasm_tools": "wasm-tools 1.264.0 (9929c14cf 2026-12-02)"
+  }
+}

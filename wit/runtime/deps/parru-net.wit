@@ -1,0 +1,107 @@
+// Parru v0.0.3 network egress capability interfaces (HTTP/TLS + gRPC, cm-async @0.3.0).
+// Host-side rustls / policy broker owns DNS, TLS, secret injection, and incremental redaction.
+
+package parru:net@0.3.0;
+
+interface tls-policy {
+  enum tls-stack-mode {
+    disabled,
+    host-rustls,
+    guest-openssl,
+    dual-stack,
+  }
+
+  record policy-snapshot {
+    mode: tls-stack-mode,
+    allow-http-plaintext: bool,
+    allowed-hosts: list<string>,
+    max-redirects: u8,
+  }
+}
+
+interface http {
+  enum method {
+    get,
+    head,
+    post,
+    put,
+    patch,
+    delete,
+    options,
+  }
+
+  record header {
+    name: string,
+    value: list<u8>,
+  }
+
+  enum net-error-code {
+    policy-denied,
+    host-not-allowed,
+    invalid-input,
+    tls-handshake-failed,
+    timeout,
+    io-error,
+    response-too-large,
+    redirect-denied,
+  }
+
+  record net-error {
+    code: net-error-code,
+    message: string,
+  }
+
+  record request {
+    method: method,
+    url: string,
+    headers: list<header>,
+    body: option<list<u8>>,
+    timeout-ms: option<u64>,
+    max-response-bytes: u64,
+  }
+
+  record response {
+    status: u16,
+    headers: list<header>,
+    body: list<u8>,
+    truncated: bool,
+  }
+
+  record http-stream-response {
+    status: u16,
+    reason: string,
+    headers: list<header>,
+    body: stream<u8>,
+    trailers: future<result<_, net-error>>,
+  }
+
+  policy-json: func() -> string;
+
+  send: async func(req: request)
+    -> result<response, net-error>;
+
+  open-stream: async func(req: request)
+    -> result<http-stream-response, net-error>;
+}
+
+interface grpc {
+  record rpc-error {
+    code: u32,
+    message: string,
+  }
+
+  record rpc-stream {
+    messages: stream<list<u8>>,
+    completion: future<result<_, rpc-error>>,
+  }
+
+  policy-json: func() -> string;
+
+  authorize: func(authority: string, use-tls: bool)
+    -> result<_, rpc-error>;
+
+  open-stream: async func(
+    config: list<u8>,
+    requests: stream<list<u8>>,
+  ) -> result<rpc-stream, rpc-error>;
+}

@@ -1,0 +1,1912 @@
+diff --git a/crates/wasmtime/src/runtime/vm/component.rs b/crates/wasmtime/src/runtime/vm/component.rs
+--- a/crates/wasmtime/src/runtime/vm/component.rs
++++ b/crates/wasmtime/src/runtime/vm/component.rs
+@@ -1283,2 +1283,10 @@
+ 
++    pub(crate) fn core_instance_count(&self) -> usize {
++        self.instances.len()
++    }
++
++    pub(crate) fn core_instance_id(&self, index: usize) -> Option<InstanceId> {
++        self.instances.as_values_slice().get(index).copied()
++    }
++
+     fn instances_mut(self: Pin<&mut Self>) -> &mut TryPrimaryMap<RuntimeInstanceIndex, InstanceId> {
+diff --git a/crates/wasmtime/src/runtime/component/instance.rs b/crates/wasmtime/src/runtime/component/instance.rs
+--- a/crates/wasmtime/src/runtime/component/instance.rs
++++ b/crates/wasmtime/src/runtime/component/instance.rs
+@@ -369,2 +369,23 @@
+         unsafe { data.instance_pre() }
++    }
++
++    /// Counts initialized core modules, including generated FACT adapters.
++    /// Returns an error for a foreign store.
++    pub fn core_instance_count(&self, store: impl AsContext) -> Result<usize> {
++        let opaque = store.as_context().0;
++        ensure!(self.id().store_id() == opaque.id(), "component instance belongs to a different store");
++        Ok(self.id().get(opaque).core_instance_count())
++    }
++
++    /// Looks up a core instance in runtime instantiation order. This includes
++    /// generated adapters. Indices are neither declaration indices nor stable.
++    /// Returns an error for a foreign store and None for an out-of-range index.
++    ///
++    /// This exposes private exports. Only use it with trusted components and
++    /// known internal ABIs. Do not invoke generated adapters directly.
++    pub fn core_instance(&self, store: impl AsContext, index: usize) -> Result<Option<crate::Instance>> {
++        let opaque = store.as_context().0;
++        ensure!(self.id().store_id() == opaque.id(), "component instance belongs to a different store");
++        Ok(self.id().get(opaque).core_instance_id(index)
++            .map(|id| crate::Instance::from_wasmtime(id, opaque)))
+     }
+diff --git a/crates/wasmtime/src/runtime/component/mod.rs b/crates/wasmtime/src/runtime/component/mod.rs
+--- a/crates/wasmtime/src/runtime/component/mod.rs
++++ b/crates/wasmtime/src/runtime/component/mod.rs
+@@ -125,2 +125,4 @@
+     Access, Accessor, AccessorTask, AsAccessor, Destination, DirectDestination, DirectSource,
++    DynamicFutureConsumer, DynamicFutureProducer, DynamicItem, DynamicStreamConsumer,
++    DynamicStreamProducer, DynamicSource,
+     ErrorContext, FuncCallConcurrent, FutureAny, FutureConsumer, FutureProducer, FutureReader,
+diff --git a/crates/wasmtime/src/runtime/component/concurrent.rs b/crates/wasmtime/src/runtime/component/concurrent.rs
+--- a/crates/wasmtime/src/runtime/component/concurrent.rs
++++ b/crates/wasmtime/src/runtime/component/concurrent.rs
+@@ -109,2 +109,6 @@
+ pub use abort::JoinHandle;
++pub use dynamic_payload::{
++    DynamicFutureConsumer, DynamicFutureProducer, DynamicItem, DynamicStreamConsumer,
++    DynamicStreamProducer, DynamicSource,
++};
+ pub use func::{FuncCallConcurrent, TypedFuncCallConcurrent};
+@@ -122,2 +126,3 @@
+ mod abort;
++mod dynamic_payload;
+ mod error_contexts;
+@@ -4521,3 +4526,3 @@
+         start_func_table_idx: RuntimeTableIndex,
+-        start_func_idx: u32,
++        start_func_idx: u64,
+         context: u64,
+@@ -4532,3 +4537,3 @@
+         let callee = instance
+-            .index_runtime_func_table(registry, start_func_table_idx, start_func_idx as u64)?
++            .index_runtime_func_table(registry, start_func_table_idx, start_func_idx)?
+             .ok_or_else(|| Trap::ThreadNewIndirectUninitialized)?;
+@@ -5305,3 +5310,3 @@
+         start_func_table_idx: RuntimeTableIndex,
+-        start_func_idx: u32,
++        start_func_idx: u64,
+         context: u64,
+@@ -5588,3 +5593,3 @@
+         start_func_table_idx: RuntimeTableIndex,
+-        start_func_idx: u32,
++        start_func_idx: u64,
+         context: u64,
+diff --git a/crates/wasmtime/src/runtime/component/resources/any.rs b/crates/wasmtime/src/runtime/component/resources/any.rs
+--- a/crates/wasmtime/src/runtime/component/resources/any.rs
++++ b/crates/wasmtime/src/runtime/component/resources/any.rs
+@@ -339,3 +339,3 @@
+ 
+-    fn resource_drop_impl<T: 'static>(self, store: &mut StoreContextMut<'_, T>) -> Result<()> {
++    pub(crate) fn resource_drop_impl<T: 'static>(self, store: &mut StoreContextMut<'_, T>) -> Result<()> {
+         // Attempt to remove `self.idx` from the host table in `store`.
+diff --git a/crates/wasmtime/src/runtime/component/concurrent/future_stream_any.rs b/crates/wasmtime/src/runtime/component/concurrent/future_stream_any.rs
+--- a/crates/wasmtime/src/runtime/component/concurrent/future_stream_any.rs
++++ b/crates/wasmtime/src/runtime/component/concurrent/future_stream_any.rs
+@@ -2,6 +2,6 @@
+ 
+-use crate::component::concurrent::futures_and_streams::{self, TransmitOrigin};
++use super::dynamic_payload::*;
++use super::futures_and_streams::{self, ReaderIndex, TransmitKind, TransmitOrigin};
+ use crate::component::func::{LiftContext, LowerContext, desc};
+ use crate::component::matching::InstanceType;
+-use crate::component::resources::HostResourceIndex;
+ use crate::component::types::{FutureType, StreamType};
+@@ -50,3 +50,3 @@
+ pub struct FutureAny {
+-    idx: HostResourceIndex,
++    idx: ReaderIndex,
+     ty: PayloadType<FutureType>,
+@@ -55,2 +55,36 @@
+ impl FutureAny {
++    /// Creates a future with a runtime payload descriptor.
++    pub fn new_dynamic<S: AsContextMut>(
++        mut store: S,
++        ty: FutureType,
++        producer: impl DynamicFutureProducer<S::Data>,
++    ) -> Result<Self> {
++        let idx = store.as_context_mut().new_dynamic_transmit(
++            TransmitOrigin::DynamicFuture(ty.clone()),
++            OneProducer::new(producer),
++        )?;
++        Ok(Self { idx, ty: PayloadType::Dynamic(ty) })
++    }
++
++    /// Transfers this end to a dynamic consumer. Mixed host pipes
++    /// support bytes only. Keep a clone for recovery on type mismatch.
++    pub fn pipe_dynamic<S: AsContextMut>(
++        self,
++        mut store: S,
++        consumer: impl DynamicFutureConsumer<S::Data>,
++    ) -> Result<()> {
++        store.as_context_mut().set_consumer(
++            self.idx, TransmitKind::Future, Receiver::new(OneConsumer::new(consumer)),
++        )
++    }
++
++    /// Returns the descriptor, or None for a Rust-only type identity.
++    pub fn payload_type(&self) -> Option<FutureType> {
++        self.ty.descriptor()
++    }
++
++    pub(super) fn matches_type(&self, target: &FutureType) -> bool {
++        self.ty.matches_type(target)
++    }
++
+     /// Attempts to convert this [`FutureAny`] to a [`FutureReader<T>`]
+@@ -87,5 +121,8 @@
+         let ty = match store.0.transmit_origin(reader.idx())? {
+-            TransmitOrigin::Host { .. } => PayloadType::new_host::<T>(),
++            TransmitOrigin::Host { kind: TransmitKind::Future, .. } => {
++                PayloadType::new_host::<T>(|ty: &FutureType| ty.equivalent_payload_host::<T>().is_ok())
++            }
+             TransmitOrigin::GuestFuture(id, ty) => PayloadType::new_guest_future(store.0, id, ty),
+-            TransmitOrigin::GuestStream(..) => bail!("not a future"),
++            TransmitOrigin::DynamicFuture(ty) => PayloadType::Dynamic(ty),
++            TransmitOrigin::Host { .. } | TransmitOrigin::GuestStream(..) | TransmitOrigin::DynamicStream(_) => bail!("not a future"),
+         };
+@@ -222,3 +259,3 @@
+ pub struct StreamAny {
+-    idx: HostResourceIndex,
++    idx: ReaderIndex,
+     ty: PayloadType<StreamType>,
+@@ -227,2 +264,36 @@
+ impl StreamAny {
++    /// Creates a stream with a runtime payload descriptor.
++    pub fn new_dynamic<S: AsContextMut>(
++        mut store: S,
++        ty: StreamType,
++        producer: impl DynamicStreamProducer<S::Data>,
++    ) -> Result<Self> {
++        let idx = store.as_context_mut().new_dynamic_transmit(
++            TransmitOrigin::DynamicStream(ty.clone()),
++            producer,
++        )?;
++        Ok(Self { idx, ty: PayloadType::Dynamic(ty) })
++    }
++
++    /// Transfers this end to a dynamic consumer. Mixed host pipes
++    /// support bytes only. Keep a clone for recovery on type mismatch.
++    pub fn pipe_dynamic<S: AsContextMut>(
++        self,
++        mut store: S,
++        consumer: impl DynamicStreamConsumer<S::Data>,
++    ) -> Result<()> {
++        store.as_context_mut().set_consumer(
++            self.idx, TransmitKind::Stream, Receiver::new(consumer),
++        )
++    }
++
++    /// Returns the descriptor, or None for a Rust-only type identity.
++    pub fn payload_type(&self) -> Option<StreamType> {
++        self.ty.descriptor()
++    }
++
++    pub(super) fn matches_type(&self, target: &StreamType) -> bool {
++        self.ty.matches_type(target)
++    }
++
+     /// Attempts to convert this [`StreamAny`] to a [`StreamReader<T>`]
+@@ -259,5 +330,8 @@
+         let ty = match store.0.transmit_origin(reader.idx())? {
+-            TransmitOrigin::Host { .. } => PayloadType::new_host::<T>(),
++            TransmitOrigin::Host { kind: TransmitKind::Stream, .. } => {
++                PayloadType::new_host::<T>(|ty: &StreamType| ty.equivalent_payload_host::<T>().is_ok())
++            }
+             TransmitOrigin::GuestStream(id, ty) => PayloadType::new_guest_stream(store.0, id, ty),
+-            TransmitOrigin::GuestFuture(..) => bail!("not a stream"),
++            TransmitOrigin::DynamicStream(ty) => PayloadType::Dynamic(ty),
++            TransmitOrigin::Host { .. } | TransmitOrigin::GuestFuture(..) | TransmitOrigin::DynamicFuture(_) => bail!("not a stream"),
+         };
+@@ -360,7 +434,29 @@
+ 
+-#[derive(Debug, Clone, PartialEq)]
++#[derive(Clone)]
+ enum PayloadType<T> {
+     Guest(T),
+-    Host(TypeId),
++    Dynamic(T),
++    Host(TypeId, fn(&T) -> bool),
+ }
++
++impl<T: core::fmt::Debug> core::fmt::Debug for PayloadType<T> {
++    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
++        match self {
++            Self::Guest(ty) => f.debug_tuple("Guest").field(ty).finish(),
++            Self::Dynamic(ty) => f.debug_tuple("Dynamic").field(ty).finish(),
++            Self::Host(id, _) => f.debug_tuple("Host").field(id).finish(),
++        }
++    }
++}
++
++impl<T: PartialEq> PartialEq for PayloadType<T> {
++    fn eq(&self, other: &Self) -> bool {
++        match (self, other) {
++            (Self::Guest(a), Self::Guest(b)) => a == b,
++            (Self::Dynamic(a), Self::Dynamic(b)) => a == b,
++            (Self::Host(a, _), Self::Host(b, _)) => a == b,
++            _ => false,
++        }
++    }
++}
+ 
+@@ -391,16 +487,30 @@
+ impl<T> PayloadType<T> {
+-    fn new_host<P>() -> Self
++    fn descriptor(&self) -> Option<T> where T: Clone {
++        match self {
++            Self::Guest(ty) | Self::Dynamic(ty) => Some(ty.clone()),
++            Self::Host(..) => None,
++        }
++    }
++
++    fn matches_type(&self, target: &T) -> bool where T: PartialEq {
++        match self {
++            Self::Guest(ty) | Self::Dynamic(ty) => ty == target,
++            Self::Host(_, matches) => matches(target),
++        }
++    }
++
++    fn new_host<P>(matches: fn(&T) -> bool) -> Self
+     where
+         P: ComponentType + 'static,
+     {
+-        PayloadType::Host(TypeId::of::<P>())
++        PayloadType::Host(TypeId::of::<P>(), matches)
+     }
+ 
+     fn typecheck_host<P>(&self, equivalent: fn(&T) -> Result<()>) -> Result<()>
+     where
+         P: ComponentType + 'static,
+     {
+         match self {
+-            Self::Guest(ty) => equivalent(ty),
+-            Self::Host(id) => {
++            Self::Guest(ty) | Self::Dynamic(ty) => equivalent(ty),
++            Self::Host(id, _) => {
+                 if *id == TypeId::of::<P>() {
+diff --git a/crates/wasmtime/src/runtime/component/concurrent/dynamic_payload.rs b/crates/wasmtime/src/runtime/component/concurrent/dynamic_payload.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/wasmtime/src/runtime/component/concurrent/dynamic_payload.rs
+@@ -0,0 +1,271 @@
++use super::futures_and_streams::{
++    Destination, Source, StreamConsumer, StreamProducer, StreamResult, VecBuffer,
++};
++use crate::component::{Type, Val};
++use crate::prelude::*;
++use crate::store::StoreToken;
++use crate::{AsContextMut, StoreContextMut};
++use alloc::collections::VecDeque;
++use alloc::vec::Vec;
++use core::pin::Pin;
++use core::task::{Context as TaskContext, Poll, ready};
++
++fn require(ok: bool, message: &'static str) -> Result<()> {
++    ensure!(ok, "{message}");
++    Ok(())
++}
++
++/// One owned transmit item. Taken values have the usual Val cleanup rules.
++#[derive(Debug, PartialEq)]
++pub enum DynamicItem {
++    /// The descriptor has no payload.
++    Unit,
++    /// The descriptor has a payload, even if its ABI size is zero.
++    Value(Val),
++}
++
++/// A runtime-typed stream source. Wake the task after returning Pending.
++pub trait DynamicStreamProducer<D>: Send + 'static {
++    /// Append at most capacity items. Leave output empty on Pending or
++    /// Cancelled. Zero capacity probes readiness. Dropped may include data.
++    /// On finish complete promptly or cancel. Retain ownership until ready.
++    fn poll_produce(
++        self: Pin<&mut Self>, cx: &mut TaskContext<'_>, store: StoreContextMut<'_, D>,
++        capacity: Option<usize>, output: &mut Vec<DynamicItem>, finish: bool,
++    ) -> Poll<Result<StreamResult>>;
++}
++
++/// An owned, pull-only batch retained across polls.
++pub struct DynamicSource(VecDeque<DynamicItem>);
++
++impl DynamicSource {
++    /// Number of queued items.
++    pub fn len(&self) -> usize { self.0.len() }
++    /// Whether all staged items have been taken.
++    pub fn is_empty(&self) -> bool { self.0.is_empty() }
++    /// Accept ownership of the next item.
++    pub fn pop_front(&mut self) -> Option<DynamicItem> { self.0.pop_front() }
++}
++
++/// A runtime-typed stream sink.
++pub trait DynamicStreamConsumer<D>: Send + 'static {
++    /// Pop from the front only. The same queue survives Pending, including
++    /// when already drained. Arrange a wakeup and honor finish on cancellation.
++    /// An accepted guest item counts towards progress even on cancellation.
++    fn poll_consume(
++        self: Pin<&mut Self>, cx: &mut TaskContext<'_>, store: StoreContextMut<'_, D>,
++        input: &mut DynamicSource, finish: bool,
++    ) -> Poll<Result<StreamResult>>;
++}
++
++/// A single runtime-typed future source.
++pub trait DynamicFutureProducer<D>: Send + 'static {
++    /// Return None only to acknowledge finish. Register a waker on Pending.
++    fn poll_produce(
++        self: Pin<&mut Self>, cx: &mut TaskContext<'_>, store: StoreContextMut<'_, D>,
++        finish: bool,
++    ) -> Poll<Result<Option<DynamicItem>>>;
++}
++
++/// A single runtime-typed future sink.
++pub trait DynamicFutureConsumer<D>: Send + 'static {
++    /// Take the item exactly once and register a waker on Pending. After
++    /// lifting, completion wins over cancellation. Finish promptly on finish.
++    fn poll_consume(
++        self: Pin<&mut Self>, cx: &mut TaskContext<'_>, store: StoreContextMut<'_, D>,
++        item: &mut Option<DynamicItem>, finish: bool,
++    ) -> Poll<Result<()>>;
++}
++
++pub(super) struct OneProducer<P>(Pin<Box<P>>);
++
++impl<P> OneProducer<P> {
++    pub(super) fn new(p: P) -> Self {
++        Self(Box::pin(p))
++    }
++}
++
++impl<D: 'static, P: DynamicFutureProducer<D>> DynamicStreamProducer<D> for OneProducer<P> {
++    fn poll_produce(
++        self: Pin<&mut Self>, cx: &mut TaskContext<'_>, store: StoreContextMut<'_, D>,
++        _: Option<usize>, out: &mut Vec<DynamicItem>, finish: bool,
++    ) -> Poll<Result<StreamResult>> {
++        match ready!(self.get_mut().0.as_mut().poll_produce(cx, store, finish))? {
++            Some(item) => {
++                out.push(item);
++                Poll::Ready(Ok(StreamResult::Completed))
++            }
++            None => Poll::Ready(Ok(StreamResult::Cancelled)),
++        }
++    }
++}
++
++pub(super) struct OneConsumer<C>(Pin<Box<C>>);
++
++impl<C> OneConsumer<C> {
++    pub(super) fn new(c: C) -> Self {
++        Self(Box::pin(c))
++    }
++}
++
++impl<D: 'static, C: DynamicFutureConsumer<D>> DynamicStreamConsumer<D> for OneConsumer<C> {
++    fn poll_consume(
++        self: Pin<&mut Self>, cx: &mut TaskContext<'_>, store: StoreContextMut<'_, D>,
++        input: &mut DynamicSource, finish: bool,
++    ) -> Poll<Result<StreamResult>> {
++        let mut item = input.pop_front();
++        let poll = self.get_mut().0.as_mut().poll_consume(cx, store, &mut item, finish);
++        if let Some(item) = item {
++            input.0.push_front(item);
++        }
++        ready!(poll)?;
++        require(finish || input.is_empty(), "future item not consumed")?;
++        Poll::Ready(Ok(StreamResult::Completed))
++    }
++}
++
++pub(super) struct Sender<P>(Pin<Box<P>>, Option<Type>);
++
++impl<P> Sender<P> {
++    pub(super) fn new(producer: P, ty: Option<Type>) -> Self {
++        Self(Box::pin(producer), ty)
++    }
++}
++
++impl<D: 'static, P: DynamicStreamProducer<D>> StreamProducer<D> for Sender<P> {
++    type Item = DynamicItem;
++    type Buffer = VecBuffer<DynamicItem>;
++
++    fn poll_produce<'a>(
++        self: Pin<&mut Self>, cx: &mut TaskContext<'_>, mut store: StoreContextMut<'a, D>,
++        mut dst: Destination<'a, Self::Item, Self::Buffer>, finish: bool,
++    ) -> Poll<Result<StreamResult>> {
++        let me = self.get_mut();
++        // A host sink can close after one item. Never prefetch past it.
++        let capacity = dst.remaining(&mut store)?.unwrap_or(1).min(1);
++        let mut out = Vec::new();
++        out.try_reserve(capacity).map_err(|_| format_err!("dynamic buffer allocation failed"))?;
++        let result = me.0.as_mut().poll_produce(cx, store.as_context_mut(), Some(capacity), &mut out, finish);
++        let valid = out.len() <= capacity && out.iter().all(|item| match (item, &me.1) {
++            (DynamicItem::Unit, None) => true,
++            (DynamicItem::Value(v), Some(t)) => accepts(t, v),
++            _ => false,
++        });
++        if !valid || (!out.is_empty() && !matches!(&result,
++            Poll::Ready(Ok(StreamResult::Completed | StreamResult::Dropped)))) {
++            for item in out {
++                if let DynamicItem::Value(v) = item {
++                    let token = StoreToken::new(store.as_context_mut());
++                    store.0.queue_task(move |s| discard(&mut token.as_context_mut(s), v))?;
++                }
++            }
++            return Poll::Ready(Err(format_err!("invalid dynamic output")));
++        }
++        let status = ready!(result)?;
++        dst.set_buffer(out.into());
++        Poll::Ready(Ok(status))
++    }
++}
++
++pub(super) struct Receiver<C> {
++    inner: Pin<Box<C>>,
++    input: DynamicSource,
++    active: bool,
++}
++
++impl<C> Receiver<C> {
++    pub(super) fn new(c: C) -> Self {
++        Self { inner: Box::pin(c), input: DynamicSource(VecDeque::new()), active: false }
++    }
++}
++
++impl<D: 'static, C: DynamicStreamConsumer<D>> StreamConsumer<D> for Receiver<C> {
++    type Item = DynamicItem;
++
++    fn poll_consume(
++        self: Pin<&mut Self>, cx: &mut TaskContext<'_>, mut store: StoreContextMut<'_, D>,
++        mut src: Source<'_, DynamicItem>, finish: bool,
++    ) -> Poll<Result<StreamResult>> {
++        let me = self.get_mut();
++        if !me.active {
++            me.input.0.try_reserve(1).map_err(|_| format_err!("dynamic queue allocation failed"))?;
++            if let Some(item) = src.read_dynamic(store.0)? {
++                me.input.0.push_back(item);
++            }
++            me.active = true;
++        }
++        let status = ready!(me.inner.as_mut().poll_consume(
++            cx, store.as_context_mut(), &mut me.input, finish,
++        ));
++        me.active = false;
++        if let Some(item) = me.input.pop_front() {
++            if let DynamicItem::Value(value) = item {
++                let token = StoreToken::new(store.as_context_mut());
++                store.0.queue_task(move |s| discard(&mut token.as_context_mut(s), value))?;
++            }
++            require(finish || !matches!(&status, Ok(StreamResult::Completed)), "dynamic item not consumed")?;
++        }
++        Poll::Ready(status)
++    }
++}
++
++// Destructors can reenter Wasm. This runs only on the worker.
++fn discard<D: 'static>(store: &mut StoreContextMut<'_, D>, value: Val) -> Result<()> {
++    match value {
++        Val::ErrorContext(mut e) => e.close(&mut *store)?,
++        Val::Resource(r) => r.resource_drop_impl(store)?,
++        Val::Future(mut f) => f.close(&mut *store)?,
++        Val::Stream(mut s) => s.close(&mut *store)?,
++        Val::Record(fields) => for (_, v) in fields { discard(store, v)?; },
++        Val::List(vs) | Val::Tuple(vs) | Val::FixedLengthList(vs) =>
++            for v in vs { discard(store, v)?; },
++        Val::Map(entries) => for (k, v) in entries {
++            discard(store, k)?;
++            discard(store, v)?;
++        },
++        Val::Option(Some(v)) | Val::Variant(_, Some(v))
++        | Val::Result(Ok(Some(v)) | Err(Some(v))) => discard(store, *v)?,
++        _ => {}
++    }
++    Ok(())
++}
++
++// Host-to-host transfers don't run Val::store. Check the shape here too.
++fn optional(t: Option<Type>, v: &Option<Box<Val>>) -> bool {
++    match (t, v) {
++        (Some(t), Some(v)) => accepts(&t, v),
++        (None, None) => true,
++        _ => false,
++    }
++}
++
++fn accepts(t: &Type, v: &Val) -> bool {
++    use Type as T;
++    match (t, v) {
++        (T::Bool, Val::Bool(_)) | (T::Char, Val::Char(_)) | (T::String, Val::String(_))
++        | (T::U8, Val::U8(_)) | (T::U16, Val::U16(_)) | (T::U32, Val::U32(_))
++        | (T::U64, Val::U64(_)) | (T::S8, Val::S8(_)) | (T::S16, Val::S16(_))
++        | (T::S32, Val::S32(_)) | (T::S64, Val::S64(_)) | (T::Float32, Val::Float32(_))
++        | (T::Float64, Val::Float64(_)) | (T::ErrorContext, Val::ErrorContext(_)) => true,
++        (T::List(l), Val::List(v)) => v.iter().all(|i| accepts(&l.ty(), i)),
++        (T::FixedLengthList(l), Val::FixedLengthList(v)) =>
++            v.len() == l.len() as usize && v.iter().all(|i| accepts(&l.ty(), i)),
++        (T::Map(m), Val::Map(v)) =>
++            v.iter().all(|(k, i)| accepts(&m.key(), k) && accepts(&m.value(), i)),
++        (T::Record(r), Val::Record(v)) => r.fields().len() == v.len()
++            && r.fields().zip(v).all(|(f, (n, i))| f.name == n.as_str() && accepts(&f.ty, i)),
++        (T::Tuple(t), Val::Tuple(v)) => t.types().len() == v.len()
++            && t.types().zip(v).all(|(t, v)| accepts(&t, v)),
++        (T::Variant(t), Val::Variant(n, v)) =>
++            t.cases().any(|c| c.name == n.as_str() && optional(c.ty, v)),
++        (T::Enum(t), Val::Enum(n)) => t.names().any(|s| s == n.as_str()),
++        (T::Flags(t), Val::Flags(v)) => v.iter().all(|n| t.names().any(|s| s == n.as_str())),
++        (T::Option(t), Val::Option(v)) => v.as_ref().is_none_or(|v| accepts(&t.ty(), v)),
++        (T::Result(t), Val::Result(Ok(v))) => optional(t.ok(), v),
++        (T::Result(t), Val::Result(Err(v))) => optional(t.err(), v),
++        (T::Own(t), Val::Resource(r)) => r.owned() && r.ty() == *t,
++        (T::Stream(t), Val::Stream(s)) => s.matches_type(t),
++        (T::Future(t), Val::Future(f)) => f.matches_type(t),
++        _ => false,
++    }
++}
+diff --git a/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs b/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs
+--- a/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs
++++ b/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs
+@@ -1,1 +1,2 @@
++use super::dynamic_payload::{DynamicItem, DynamicStreamProducer, Sender};
+ use super::table::{TableDebug, TableId};
+@@ -49,3 +50,3 @@
+ /// both.
+-#[derive(Copy, Clone, Debug)]
++#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+ pub enum TransmitKind {
+@@ -250,2 +251,42 @@
+     }
++}
++
++fn checked_item_range(
++    address: usize, item_size: usize, first: usize, count: usize, memory_len: usize,
++) -> Result<core::ops::Range<usize>> {
++    let offset = |n: usize| n.checked_mul(item_size)
++        .and_then(|bytes| address.checked_add(bytes))
++        .ok_or_else(|| format_err!("item address overflow"));
++    let start = offset(first)?;
++    let end = offset(first.checked_add(count).ok_or_else(|| format_err!("item count overflow"))?)?;
++    ensure!(end <= memory_len, "buffer pointer out of bounds of memory");
++    Ok(start..end)
++}
++
++type StoreItems<D, B> = fn(StoreContextMut<'_, D>, Instance, OptionsIndex, TransmitIndex,
++    usize, usize, &mut B) -> Result<()>;
++
++fn lower_dynamic<D: 'static>(
++    store: StoreContextMut<'_, D>, instance: Instance, options: OptionsIndex, ty: TransmitIndex,
++    address: usize, count: usize, buffer: &mut VecBuffer<DynamicItem>,
++) -> Result<()> {
++    let count = count.min(buffer.remaining().len());
++    let mut cx = LowerContext::new(store, options, instance);
++    let payload = ty.payload(cx.types).copied();
++    for (i, item) in buffer.remaining()[..count].iter().enumerate() {
++        match (payload, item) {
++            (None, DynamicItem::Unit) => {}
++            (Some(t), DynamicItem::Value(v)) => {
++                let abi = cx.types.canonical_abi(&t);
++                let size = cx.canonical_abi_size(abi);
++                ensure!(address % usize::try_from(cx.canonical_abi_align(abi))? == 0,
++                    "unaligned dynamic read");
++                let range = checked_item_range(address, size, i, 1, cx.as_slice().len())?;
++                v.store(&mut cx, t, range.start)?;
++            }
++            _ => bail!("dynamic payload mismatch"),
++        }
++    }
++    buffer.skip(count);
++    Ok(())
+ }
+@@ -283,7 +324,3 @@
+         }
+-        lower
+-            .as_slice()
+-            .get(address..)
+-            .and_then(|b| b.get(..item_size.checked_mul(count)?))
+-            .ok_or_else(|| crate::format_err!("read pointer out of bounds of memory"))?;
++        checked_item_range(address, item_size, 0, count, lower.as_slice().len())?;
+ 
+@@ -322,6 +359,3 @@
+         }
+-        lift.memory()
+-            .get(address..)
+-            .and_then(|b| b.get(..size * count))
+-            .ok_or_else(|| crate::format_err!("write pointer out of bounds of memory"))?;
++        checked_item_range(address, size, 0, count, lift.memory().len())?;
+ 
+@@ -434,3 +468,3 @@
+ 
+-            Ok(Some(count.as_usize() - guest_offset.as_usize()))
++            Ok(Some(count.sub(guest_offset)?.as_usize()))
+         } else {
+@@ -520,8 +554,5 @@
+ 
+-        let memory = instance.options_memory_range_mut(
+-            self.store.0,
+-            options,
+-            address + guest_offset.as_usize(),
+-            count.as_usize() - guest_offset.as_usize(),
+-        );
++        let range = checked_item_range(address, 1, guest_offset.as_usize(),
++            count.sub(guest_offset)?.as_usize(), instance.options_memory(self.store.0, options).len())?;
++        let memory = instance.options_memory_range_mut(self.store.0, options, range.start, range.len());
+         match memory {
+@@ -569,3 +600,3 @@
+ 
+-            if guest_offset.as_usize() + count > read_count.as_usize() {
++            if count > read_count.sub(*guest_offset)?.as_usize() {
+                 // Note that this `panic` is a documented panic condition of
+@@ -887,2 +918,42 @@
+ 
++impl Source<'_, DynamicItem> {
++    // Accept a single item. Ownership moves here, before calling the sink.
++    pub(super) fn read_dynamic(&mut self, store: &mut StoreOpaque) -> Result<Option<DynamicItem>> {
++        if self.remaining_(store)? == 0 {
++            return Ok(None);
++        }
++        if let Some(input) = self.host_buffer.as_deref_mut() {
++            let mut item = None;
++            item.move_from(input, 1);
++            return Ok(item);
++        }
++        let state = store.concurrent_state_mut()?.get_mut(self.id)?;
++        let &WriteState::GuestReady { ty, address, options, instance, .. } = &state.write else {
++            bail_bug!("missing guest writer");
++        };
++        let &ReadState::HostReady { guest_offset, .. } = &state.read else {
++            bail_bug!("missing host reader");
++        };
++        let mut cx = LiftContext::new(store, options, instance)?;
++        cx.consume_fuel_array(1, size_of::<DynamicItem>())?;
++        let item = if let Some(t) = ty.payload(cx.types).copied() {
++            let abi = cx.types.canonical_abi(&t);
++            ensure!(address % usize::try_from(cx.canonical_abi_align(abi))? == 0,
++                "unaligned dynamic write");
++            let bytes = cx.memory();
++            let range = checked_item_range(address, cx.canonical_abi_size(abi),
++                guest_offset.as_usize(), 1, bytes.len())?;
++            DynamicItem::Value(Val::load(&mut cx, t, &bytes[range])?)
++        } else {
++            DynamicItem::Unit
++        };
++        let state = store.concurrent_state_mut()?.get_mut(self.id)?;
++        let ReadState::HostReady { guest_offset, .. } = &mut state.read else {
++            bail_bug!("missing host reader");
++        };
++        guest_offset.inc(1)?;
++        Ok(Some(item))
++    }
++}
++
+ impl<'a, T> Source<'a, T> {
+@@ -929,2 +1000,9 @@
+             let item_size = cx.canonical_abi_size(&T::ABI);
++            let remaining = count.sub(guest_offset)?.as_usize();
++            let address = if ty.is_some() {
++                checked_item_range(address, item_size, guest_offset.as_usize(),
++                    remaining, cx.memory().len())?.start
++            } else {
++                address
++            };
+             lift::<T, B>(
+@@ -933,4 +1011,4 @@
+                 buffer,
+-                address + (item_size * guest_offset.as_usize()),
+-                count.as_usize() - guest_offset.as_usize(),
++                address,
++                remaining,
+             )?;
+@@ -969,3 +1047,3 @@
+ 
+-            Ok(count.as_usize() - guest_offset.as_usize())
++            Ok(count.sub(guest_offset)?.as_usize())
+         } else if let Some(host_buffer) = &self.host_buffer {
+@@ -1036,10 +1114,6 @@
+ 
+-        let memory = instance
+-            .options_memory(self.store.0, options)
+-            .get(address + guest_offset.as_usize()..)
+-            .and_then(|b| b.get(..(count.as_usize() - guest_offset.as_usize())));
+-        match memory {
+-            Some(memory) => Ok(memory),
+-            None => bail_bug!("guest buffer unexpectedly out of bounds"),
+-        }
++        let memory = instance.options_memory(self.store.0, options);
++        let range = checked_item_range(address, 1, guest_offset.as_usize(),
++            count.sub(guest_offset)?.as_usize(), memory.len())?;
++        Ok(&memory[range])
+     }
+@@ -1083,3 +1157,3 @@
+ 
+-        if guest_offset.as_usize() + count > write_count.as_usize() {
++        if count > write_count.sub(*guest_offset)?.as_usize() {
+             // Note that this is a documented panic condition of `mark_read`.
+@@ -1262,2 +1336,6 @@
+ 
++// A generation identifies a slot only within its owning store.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) struct ReaderIndex(crate::store::StoreId, HostResourceIndex);
++
+ /// Represents the readable end of a Component Model `future`.
+@@ -1269,3 +1347,3 @@
+ pub struct FutureReader<T> {
+-    idx: HostResourceIndex,
++    idx: ReaderIndex,
+     // It has already been checked that this read end is connected to a
+@@ -1343,3 +1421,3 @@
+ 
+-    pub(super) fn new_(idx: HostResourceIndex) -> Self {
++    pub(super) fn new_(idx: ReaderIndex) -> Self {
+         Self {
+@@ -1353,3 +1431,3 @@
+ 
+-    pub(super) fn idx(&self) -> HostResourceIndex {
++    pub(super) fn idx(&self) -> ReaderIndex {
+         self.idx
+@@ -1488,3 +1566,3 @@
+ 
+-pub(super) fn future_close(store: &mut StoreOpaque, idx: HostResourceIndex) -> Result<()> {
++pub(super) fn future_close(store: &mut StoreOpaque, idx: ReaderIndex) -> Result<()> {
+     let id = store.host_reader_take(idx)?;
+@@ -1498,3 +1576,3 @@
+     index: u32,
+-) -> Result<HostResourceIndex> {
++) -> Result<ReaderIndex> {
+     match ty {
+@@ -1505,3 +1583,3 @@
+             };
+-            cx.host_resource_lower_own(id.rep(), None, None)
++            Ok(ReaderIndex(cx.store_id(), cx.host_resource_lower_own(id.rep(), None, None)?))
+         }
+@@ -1514,4 +1592,5 @@
+ fn typecheck_lowered_transmit<U>(
+-    idx: HostResourceIndex,
++    idx: ReaderIndex,
+     cx: &mut LowerContext<'_, U>,
++    kind: TransmitKind,
+     payload: Option<&InterfaceType>,
+@@ -1519,5 +1598,8 @@
+     let origin = cx.store.0.transmit_origin(idx)?;
++    ensure!(origin.kind() == kind, "wrong transmit kind");
+     let dst = cx.instance_type();
+     let equivalent = match origin {
+-        TransmitOrigin::Host { typecheck } => {
++        TransmitOrigin::DynamicFuture(t) => t.equivalent_payload_guest(&dst, payload),
++        TransmitOrigin::DynamicStream(t) => t.equivalent_payload_guest(&dst, payload),
++        TransmitOrigin::Host { typecheck, .. } => {
+             return typecheck(payload, &dst).context("future or stream payload types differ");
+@@ -1543,3 +1625,3 @@
+ pub(super) fn lower_future_to_index<U>(
+-    idx: HostResourceIndex,
++    idx: ReaderIndex,
+     cx: &mut LowerContext<'_, U>,
+@@ -1559,5 +1641,7 @@
+             // since `P::Item = T` the invariant is already satisfied.
+-            if !item_already_typechecked {
++            if item_already_typechecked {
++                ensure!(cx.store.0.transmit_origin(idx)?.kind() == TransmitKind::Future, "wrong transmit kind");
++            } else {
+                 let types = cx.types;
+-                typecheck_lowered_transmit(idx, cx, types[types[dst].ty].payload.as_ref())?;
++                typecheck_lowered_transmit(idx, cx, TransmitKind::Future, types[types[dst].ty].payload.as_ref())?;
+             }
+@@ -1714,3 +1798,3 @@
+ pub struct StreamReader<T> {
+-    idx: HostResourceIndex,
++    idx: ReaderIndex,
+     // It has already been checked that this read end is connected to a
+@@ -1750,3 +1834,3 @@
+ 
+-    pub(super) fn new_(idx: HostResourceIndex) -> Self {
++    pub(super) fn new_(idx: ReaderIndex) -> Self {
+         Self {
+@@ -1760,3 +1844,3 @@
+ 
+-    pub(super) fn idx(&self) -> HostResourceIndex {
++    pub(super) fn idx(&self) -> ReaderIndex {
+         self.idx
+@@ -1781,22 +1865,18 @@
+     ///
+-    /// # Panics
+-    ///
+-    /// Panics if this stream has already been closed, or if this stream doesn't
+-    /// belong to the specified `store`.
++    /// Returns the reader unchanged if unavailable or owned by another store.
+     pub fn try_into<V: 'static>(mut self, mut store: impl AsContextMut) -> Result<V, Self> {
+         let store = store.as_context_mut();
+-        let id = store.0.host_reader_rep(self.idx).unwrap();
+-        let state = store.0.concurrent_state_mut_already_forced_current_thread();
+-        let id = state.get_mut(id).unwrap().state;
+-        if let WriteState::HostReady { try_into, .. } = &state.get_mut(id).unwrap().write {
+-            match try_into(TypeId::of::<V>()) {
+-                Some(result) => {
+-                    self.close(store).unwrap();
+-                    Ok(*result.downcast::<V>().unwrap())
+-                }
+-                None => Err(self),
+-            }
+-        } else {
+-            Err(self)
+-        }
++        let mut recover = || -> Option<Box<dyn Any>> {
++            let id = store.0.host_reader_rep(self.idx).ok()?;
++            let state = store.0.concurrent_state_mut().ok()?;
++            let id = state.get_mut(id).ok()?.state;
++            match &state.get_mut(id).ok()?.write {
++                WriteState::HostReady { try_into, .. } => try_into(TypeId::of::<V>()),
++                _ => None,
++            }
++        };
++        let Some(value) = recover().and_then(|v| v.downcast::<V>().ok()) else {
++            return Err(self);
++        };
++        self.close(store).map(|()| *value).map_err(|_| self)
+     }
+@@ -1894,3 +1974,3 @@
+ 
+-pub(super) fn stream_close(store: &mut StoreOpaque, idx: HostResourceIndex) -> Result<()> {
++pub(super) fn stream_close(store: &mut StoreOpaque, idx: ReaderIndex) -> Result<()> {
+     let id = store.host_reader_take(idx)?;
+@@ -1904,3 +1984,3 @@
+     index: u32,
+-) -> Result<HostResourceIndex> {
++) -> Result<ReaderIndex> {
+     match ty {
+@@ -1911,3 +1991,3 @@
+             };
+-            cx.host_resource_lower_own(id.rep(), None, None)
++            Ok(ReaderIndex(cx.store_id(), cx.host_resource_lower_own(id.rep(), None, None)?))
+         }
+@@ -1921,3 +2001,3 @@
+ pub(super) fn lower_stream_to_index<U>(
+-    idx: HostResourceIndex,
++    idx: ReaderIndex,
+     cx: &mut LowerContext<'_, U>,
+@@ -1937,5 +2017,7 @@
+             // since `P::Item = T` the invariant is already satisfied.
+-            if !item_already_typechecked {
++            if item_already_typechecked {
++                ensure!(cx.store.0.transmit_origin(idx)?.kind() == TransmitKind::Stream, "wrong transmit kind");
++            } else {
+                 let types = cx.types;
+-                typecheck_lowered_transmit(idx, cx, types[types[dst].ty].payload.as_ref())?;
++                typecheck_lowered_transmit(idx, cx, TransmitKind::Stream, types[types[dst].ty].payload.as_ref())?;
+             }
+@@ -2083,4 +2165,28 @@
+ /// Represents a Component Model `error-context`.
+-pub struct ErrorContext {
+-    rep: u32,
++pub struct ErrorContext(ErrorContextAny);
++
++impl ConcurrentState {
++    fn retain_error(&mut self, rep: u32) -> Result<()> {
++        let key = TypeComponentGlobalErrorContextTableIndex::from_u32(rep);
++        let count = self.global_error_context_ref_counts.get_mut(&key).context("unknown error context")?;
++        count.0 = count.0.checked_add(1).ok_or_else(|| format_err!(Trap::ReferenceCountOverflow))?;
++        Ok(())
++    }
++}
++
++impl ErrorContextAny {
++    fn check(&self, store: &StoreOpaque) -> Result<()> {
++        ensure!(self.store_id == store.id(), "foreign error context");
++        ensure!(!self.closed.load(core::sync::atomic::Ordering::Acquire), "closed error context");
++        Ok(())
++    }
++
++    /// Releases this host reference and invalidates its clones.
++    pub fn close(&mut self, mut store: impl AsContextMut) -> Result<()> {
++        let store = store.as_context_mut();
++        self.check(store.0)?;
++        store.0.release_error(self.rep)?;
++        self.closed.store(true, core::sync::atomic::Ordering::Release);
++        Ok(())
++    }
+ }
+@@ -2088,4 +2194,5 @@
+ impl ErrorContext {
+-    pub(crate) fn new(rep: u32) -> Self {
+-        Self { rep }
++    /// Releases this host reference and invalidates its clones.
++    pub fn close(&mut self, store: impl AsContextMut) -> Result<()> {
++        self.0.close(store)
+     }
+@@ -2094,3 +2201,3 @@
+     pub fn into_val(self) -> Val {
+-        Val::ErrorContext(ErrorContextAny(self.rep))
++        Val::ErrorContext(self.0)
+     }
+@@ -2098,7 +2205,8 @@
+     /// Attempt to convert the specified [`Val`] to a `ErrorContext`.
+-    pub fn from_val(_: impl AsContextMut, value: &Val) -> Result<Self> {
+-        let Val::ErrorContext(ErrorContextAny(rep)) = value else {
++    pub fn from_val(mut store: impl AsContextMut, value: &Val) -> Result<Self> {
++        let Val::ErrorContext(context) = value else {
+             bail!("expected `error-context`; got `{}`", value.desc());
+         };
+-        Ok(Self::new(*rep))
++        context.check(store.as_context_mut().0)?;
++        Ok(Self(context.clone()))
+     }
+@@ -2113,3 +2221,6 @@
+ 
+-                Ok(Self { rep })
++                cx.concurrent_state_and_instance_mut().0.retain_error(rep)?;
++                Ok(Self(ErrorContextAny {
++                    rep, store_id: cx.store_id(), closed: Default::default(),
++                }))
+             }
+@@ -2121,3 +2232,3 @@
+ pub(crate) fn lower_error_context_to_index<U>(
+-    rep: u32,
++    context: &ErrorContextAny,
+     cx: &mut LowerContext<'_, U>,
+@@ -2127,9 +2238,4 @@
+         InterfaceType::ErrorContext(dst) => {
+-            let (instance, counter) = cx
+-                .instance_handle()
+-                .id()
+-                .get_mut_and_handle_counter(cx.store.0);
+-            instance
+-                .error_context_table_insertion(dst, counter)
+-                .error_context(rep)
++            context.check(cx.store.0)?;
++            cx.instance_handle().insert_error(cx.store.0, dst, context.rep)
+         }
+@@ -2161,3 +2267,3 @@
+     ) -> Result<()> {
+-        lower_error_context_to_index(self.rep, cx, ty)?.linear_lower_to_flat(
++        lower_error_context_to_index(&self.0, cx, ty)?.linear_lower_to_flat(
+             cx,
+@@ -2174,3 +2280,3 @@
+     ) -> Result<()> {
+-        lower_error_context_to_index(self.rep, cx, ty)?.linear_lower_to_memory(
++        lower_error_context_to_index(&self.0, cx, ty)?.linear_lower_to_memory(
+             cx,
+@@ -2243,5 +2349,7 @@
+ 
+-#[derive(Copy, Clone)]
++#[derive(Clone)]
+ pub(super) enum TransmitOrigin {
+     Host {
++        kind: TransmitKind,
++        item: TypeId,
+         /// Type-checks the producer's items against the guest-supplied payload.
+@@ -2251,2 +2359,4 @@
+     GuestStream(ComponentInstanceId, TypeStreamTableIndex),
++    DynamicFuture(types::FutureType),
++    DynamicStream(types::StreamType),
+ }
+@@ -2273,2 +2383,10 @@
+ impl TransmitOrigin {
++    fn kind(&self) -> TransmitKind {
++        match self {
++            Self::Host { kind, .. } => *kind,
++            Self::GuestFuture(..) | Self::DynamicFuture(_) => TransmitKind::Future,
++            Self::GuestStream(..) | Self::DynamicStream(_) => TransmitKind::Stream,
++        }
++    }
++
+     fn guest(id: ComponentInstanceId, index: TransmitIndex) -> Self {
+@@ -2689,3 +2807,3 @@
+ 
+-    pub(super) fn transmit_origin(&mut self, idx: HostResourceIndex) -> Result<TransmitOrigin> {
++    pub(super) fn transmit_origin(&mut self, idx: ReaderIndex) -> Result<TransmitOrigin> {
+         let id = self.host_reader_rep(idx)?;
+@@ -2693,10 +2811,11 @@
+         let state_id = state.get_mut(id)?.state;
+-        Ok(state.get_mut(state_id)?.origin)
+-    }
+-
+-    /// Insert `id` within the store, returning a `HostResourceIndex` suitable
++        Ok(state.get_mut(state_id)?.origin.clone())
++    }
++
++    /// Insert `id` within the store, returning a `ReaderIndex` suitable
+     /// to re-acquire it via the `host_reader_take` and `host_reader_rep`
+     /// methods below.
+-    fn host_reader_insert(&mut self, id: TableId<TransmitHandle>) -> Result<HostResourceIndex> {
+-        HostResourceTables::new_host(self)?.host_resource_lower_own(id.rep(), None, None)
++    fn host_reader_insert(&mut self, id: TableId<TransmitHandle>) -> Result<ReaderIndex> {
++        let idx = HostResourceTables::new_host(self)?.host_resource_lower_own(id.rep(), None, None)?;
++        Ok(ReaderIndex(self.id(), idx))
+     }
+@@ -2705,4 +2824,5 @@
+     /// created with.
+-    fn host_reader_take(&mut self, idx: HostResourceIndex) -> Result<TableId<TransmitHandle>> {
+-        let rep = HostResourceTables::new_host(self)?.host_resource_lift_own(idx)?;
++    fn host_reader_take(&mut self, idx: ReaderIndex) -> Result<TableId<TransmitHandle>> {
++        ensure!(idx.0 == self.id(), "reader belongs to a different store");
++        let rep = HostResourceTables::new_host(self)?.host_resource_lift_own(idx.1)?;
+         Ok(TableId::new(rep))
+@@ -2712,4 +2832,5 @@
+     /// created with.
+-    fn host_reader_rep(&mut self, idx: HostResourceIndex) -> Result<TableId<TransmitHandle>> {
+-        let rep = HostResourceTables::new_host(self)?.host_resource_rep(idx)?;
++    fn host_reader_rep(&mut self, idx: ReaderIndex) -> Result<TableId<TransmitHandle>> {
++        ensure!(idx.0 == self.id(), "reader belongs to a different store");
++        let rep = HostResourceTables::new_host(self)?.host_resource_rep(idx.1)?;
+         Ok(TableId::new(rep))
+@@ -2726,6 +2847,6 @@
+     fn new_transmit<P: StreamProducer<T>>(
+-        mut self,
++        self,
+         kind: TransmitKind,
+         producer: P,
+-    ) -> Result<HostResourceIndex>
++    ) -> Result<ReaderIndex>
+     where
+@@ -2733,7 +2854,31 @@
+     {
++        let origin = TransmitOrigin::Host {
++            kind,
++            item: TypeId::of::<P::Item>(),
++            typecheck: types::typecheck_payload::<P::Item>,
++        };
++        self.new_transmit_with(origin, producer, P::Item::MAY_REQUIRE_REALLOC,
++            lower::<P::Item, P::Buffer, T>)
++    }
++
++    pub(super) fn new_dynamic_transmit(
++        self, origin: TransmitOrigin, producer: impl DynamicStreamProducer<T>,
++    ) -> Result<ReaderIndex> {
++        ensure!(self.0.concurrency_support(), "concurrency support is not enabled");
++        let payload = match &origin {
++            TransmitOrigin::DynamicFuture(t) => t.ty(),
++            TransmitOrigin::DynamicStream(t) => t.ty(),
++            _ => bail_bug!("missing dynamic descriptor"),
++        };
++        self.new_transmit_with(origin, Sender::new(producer, payload), true, lower_dynamic::<T>)
++    }
++
++    fn new_transmit_with<P: StreamProducer<T>>(
++        mut self, origin: TransmitOrigin, producer: P, realloc: bool,
++        store_items: StoreItems<T, P::Buffer>,
++    ) -> Result<ReaderIndex> {
++        let kind = origin.kind();
+         let token = StoreToken::new(self.as_context_mut());
+         let state = self.0.concurrent_state_mut()?;
+-        let (_, read) = state.new_transmit(TransmitOrigin::Host {
+-            typecheck: types::typecheck_payload::<P::Item>,
+-        })?;
++        let (_, read) = state.new_transmit(origin)?;
+         let producer = Arc::new(LockedState::new(ProducerState {
+@@ -2889,3 +3034,3 @@
+                     if write_buffer {
+-                        write(token, id, producer.clone(), kind).await?;
++                        write::<_, _, P::Item, _>(token, id, producer.clone(), kind, realloc, store_items).await?;
+                     }
+@@ -2933,5 +3078,5 @@
+ 
+-    fn set_consumer<C: StreamConsumer<T>>(
++    pub(super) fn set_consumer<C: StreamConsumer<T>>(
+         mut self,
+-        idx: HostResourceIndex,
++        idx: ReaderIndex,
+         kind: TransmitKind,
+@@ -2939,2 +3084,18 @@
+     ) -> Result<()> {
++        let origin = self.0.transmit_origin(idx)?;
++        ensure!(origin.kind() == kind, "wrong transmit kind");
++        #[derive(Copy, Clone)]
++        enum Codec { Exact, BytesToDynamic, DynamicToBytes }
++        let dst = TypeId::of::<C::Item>();
++        let byte = TypeId::of::<u8>();
++        let dynamic = TypeId::of::<DynamicItem>();
++        let codec = match origin {
++            TransmitOrigin::Host { item, .. } if item == dst => Codec::Exact,
++            TransmitOrigin::Host { item, .. } if item == byte && dst == dynamic => Codec::BytesToDynamic,
++            TransmitOrigin::GuestStream(..) | TransmitOrigin::GuestFuture(..) => Codec::Exact,
++            TransmitOrigin::DynamicStream(_) | TransmitOrigin::DynamicFuture(_) if dst == dynamic => Codec::Exact,
++            TransmitOrigin::DynamicStream(t) if dst == byte && t.ty() == Some(crate::component::Type::U8) => Codec::DynamicToBytes,
++            TransmitOrigin::DynamicFuture(t) if dst == byte && t.ty() == Some(crate::component::Type::U8) => Codec::DynamicToBytes,
++            _ => bail!("unsupported host pipe representation, only byte conversion is available"),
++        };
+         let token = StoreToken::new(self.as_context_mut());
+@@ -3103,3 +3264,31 @@
+                         let consume = consume_with_buffer.clone();
+-                        async move { consume(Some(input.get_mut::<C::Item>()?)).await }.boxed()
++                        async move {
++                            macro_rules! bridge {
++                                ($src:expr, $value:expr) => {{
++                                    let mut slot = Some($value);
++                                    let mut erased = UntypedWriteBuffer::new(&mut slot);
++                                    let result = consume(Some(erased.get_mut::<C::Item>()?)).await?;
++                                    if slot.is_none() {
++                                        $src.skip(1);
++                                    }
++                                    Ok(result)
++                                }};
++                            }
++                            match codec {
++                                Codec::Exact => consume(Some(input.get_mut::<C::Item>()?)).await,
++                                Codec::BytesToDynamic => {
++                                    let src = input.get_mut::<u8>()?;
++                                    let Some(&b) = src.remaining().first() else { return consume(None).await; };
++                                    bridge!(src, DynamicItem::Value(Val::U8(b)))
++                                }
++                                Codec::DynamicToBytes => {
++                                    let src = input.get_mut::<DynamicItem>()?;
++                                    let Some(first) = src.remaining().first() else { return consume(None).await; };
++                                    let DynamicItem::Value(Val::U8(b)) = first else {
++                                        bail!("expected dynamic u8");
++                                    };
++                                    bridge!(src, *b)
++                                }
++                            }
++                        }.boxed()
+                     }),
+@@ -3146,3 +3335,3 @@
+ 
+-async fn write<D: 'static, P: Send + 'static, T: func::Lower + 'static, B: WriteBuffer<T>>(
++async fn write<D: 'static, P: Send + 'static, T: 'static, B: WriteBuffer<T>>(
+     token: StoreToken<D>,
+@@ -3151,2 +3340,4 @@
+     kind: TransmitKind,
++    realloc: bool,
++    store_items: StoreItems<D, B>,
+ ) -> Result<()> {
+@@ -3183,9 +3374,2 @@
+ 
+-            if let TransmitKind::Future = kind {
+-                tls::get(|store| {
+-                    store.concurrent_state_mut()?.get_mut(id)?.done = true;
+-                    crate::error::Ok(())
+-                })?;
+-            }
+-
+             let old_remaining = producer.with(|p| p.buffer.remaining().len())?;
+@@ -3195,5 +3379,14 @@
+                     let mut state = producer.take()?;
+-                    let item_size = LowerContext::new(store.as_context_mut(), options, instance)
+-                        .canonical_abi_size(&T::ABI);
+-                    lower::<T, B, D>(
++                    let remaining = count.sub(guest_offset)?.as_usize();
++                    let start = {
++                        let cx = LowerContext::new_without_realloc(store.as_context_mut(), options, instance);
++                        if let Some(t) = ty.payload(cx.types) {
++                            let size = cx.canonical_abi_size(cx.types.canonical_abi(t));
++                            checked_item_range(address, size, guest_offset.as_usize(),
++                                remaining, cx.as_slice().len())?.start
++                        } else {
++                            address
++                        }
++                    };
++                    store_items(
+                         store.as_context_mut(),
+@@ -3202,4 +3395,4 @@
+                         ty,
+-                        address + (item_size * guest_offset.as_usize()),
+-                        count.as_usize() - guest_offset.as_usize(),
++                        start,
++                        remaining,
+                         &mut state.buffer,
+@@ -3211,3 +3404,3 @@
+             if guest_offset < count {
+-                if T::MAY_REQUIRE_REALLOC {
++                if realloc {
+                     // For payloads which may require a realloc call, use a
+@@ -3251,3 +3444,3 @@
+             tls::get(|store| {
+-                let count = old_remaining - producer.with(|p| p.buffer.remaining().len())?;
++                let transferred = ItemCount::new_usize(old_remaining - producer.with(|p| p.buffer.remaining().len())?)?;
+ 
+@@ -3259,3 +3452,6 @@
+ 
+-                guest_offset.inc(count)?;
++                *guest_offset = guest_offset.add(transferred)?;
++                if let TransmitKind::Future = kind {
++                    transmit.done = true;
++                }
+ 
+@@ -3266,3 +3462,3 @@
+                     address,
+-                    count: ItemCount::new_usize(count)?,
++                    count,
+                     handle,
+@@ -3712,7 +3908,3 @@
+         }
+-        self.options_memory(store, options)
+-            .get(address..)
+-            .and_then(|b| b.get(..size.checked_mul(count)?))
+-            .map(drop)
+-            .ok_or_else(|| crate::format_err!("buffer pointer out of bounds of memory"))
++        checked_item_range(address, size, 0, count, self.options_memory(store, options).len()).map(drop)
+     }
+@@ -4743,5 +4935,10 @@
+ 
++        store.release_error(rep)
++    }
++}
++
++impl StoreOpaque {
++    fn release_error(&mut self, rep: u32) -> Result<()> {
+         let global_ref_count_idx = TypeComponentGlobalErrorContextTableIndex::from_u32(rep);
+-
+-        let state = store.concurrent_state_mut()?;
++        let state = self.concurrent_state_mut()?;
+         let Some(GlobalErrorContextRefCount(global_ref_count)) = state
+@@ -4770,3 +4967,5 @@
+     }
+-
++}
++
++impl Instance {
+     /// Transfer ownership of the specified stream or future read end from one
+@@ -4871,26 +5070,15 @@
+     ) -> Result<u32> {
+-        let (mut instance, counter) = self.id().get_mut_and_handle_counter(store);
+-        let rep = instance
+-            .as_mut()
+-            .table_for_error_context(src)
+-            .error_context_rep(src_idx)?;
+-        let dst_idx = instance
+-            .error_context_table_insertion(dst, counter)
+-            .error_context(rep)?;
+-
+-        // Update the global (cross-subcomponent) count for error contexts
+-        // as the new component has essentially created a new reference that will
+-        // be dropped/handled independently
+-        let global_ref_count = store
+-            .concurrent_state_mut()?
+-            .global_error_context_ref_counts
+-            .get_mut(&TypeComponentGlobalErrorContextTableIndex::from_u32(rep))
+-            .context("global ref count present for existing (sub)component error context")?;
+-
+-        global_ref_count.0 = global_ref_count
+-            .0
+-            .checked_add(1)
+-            .ok_or_else(|| format_err!(Trap::ReferenceCountOverflow))?;
+-
+-        Ok(dst_idx)
++        let rep = self.id().get_mut(store).table_for_error_context(src).error_context_rep(src_idx)?;
++        self.insert_error(store, dst, rep)
++    }
++
++    fn insert_error(self, store: &mut StoreOpaque,
++        dst: TypeComponentLocalErrorContextTableIndex, rep: u32) -> Result<u32> {
++        store.concurrent_state_mut()?.retain_error(rep)?;
++        let (instance, counter) = self.id().get_mut_and_handle_counter(store);
++        let result = instance.error_context_table_insertion(dst, counter).error_context(rep);
++        if result.is_err() {
++            store.release_error(rep)?;
++        }
++        Ok(result?)
+     }
+diff --git a/crates/environ/src/fact/trampoline.rs b/crates/environ/src/fact/trampoline.rs
+--- a/crates/environ/src/fact/trampoline.rs
++++ b/crates/environ/src/fact/trampoline.rs
+@@ -2440,4 +2440,3 @@
+ 
+-        // Check to see if the source byte length is out of bounds in
+-        // which case a trap is generated.
++        // Compare in the original width before narrowing or multiplying.
+         self.instruction(LocalGet(s.len.idx));
+@@ -2535,8 +2534,14 @@
+             self.calculate_list_byte_len(src_mem_opts, src_len.idx, src_element_size);
+-        let dst_byte_len = if src_element_size == dst_element_size {
+-            self.convert_src_len_to_dst(src_byte_len.idx, src_mem_opts.ptr(), dst_mem_opts.ptr());
+-            self.local_set_new_tmp(dst_mem_opts.ptr())
+-        } else if src_mem_opts.ptr() == dst_mem_opts.ptr() {
++        let dst_byte_len = if src_mem_opts.ptr() == dst_mem_opts.ptr() {
+             self.calculate_list_byte_len(dst_mem_opts, src_len.idx, dst_element_size)
+         } else {
++            // Even a zero-stride list must have a representable count.
++            if src_mem_opts.memory64() {
++                self.instruction(LocalGet(src_len.idx));
++                self.instruction(I64Const(i64::from(u32::MAX)));
++                self.instruction(I64GtU);
++                self.instruction(If(BlockType::Empty));
++                self.trap(Trap::ListOutOfBounds);
++                self.instruction(End);
++            }
+             self.convert_src_len_to_dst(src_len.idx, src_mem_opts.ptr(), dst_mem_opts.ptr());
+@@ -2846,84 +2851,25 @@
+ 
+-        // For one-byte elements in the destination the check here can be a bit
+-        // more optimal than the general case below. In these situations if the
+-        // source pointer type is 32-bit then we're guaranteed to not overflow,
+-        // so the source length is simply casted to the destination's type.
+-        //
+-        // If the source is 64-bit then all that needs to be checked is to
+-        // ensure that it does not have the upper 32-bits set.
+-        if elt_size == 1 {
+-            if let ValType::I64 = opts.ptr() {
+-                self.instruction(LocalGet(len_local));
+-                self.instruction(I64Const(32));
+-                self.instruction(I64ShrU);
+-                self.instruction(I32WrapI64);
+-                self.instruction(If(BlockType::Empty));
+-                self.trap(Trap::ListOutOfBounds);
+-                self.instruction(End);
+-            }
++        if elt_size > 1 {
+             self.instruction(LocalGet(len_local));
+-            return self.local_set_new_tmp(opts.ptr());
+-        }
+-
+-        // The main check implemented by this function is to verify that
+-        // `src_len_local` does not exceed the 32-bit range. Byte sizes for
+-        // lists must always fit in 32-bits to get transferred to 32-bit
+-        // memories.
+-        self.instruction(Block(BlockType::Empty));
+-        self.instruction(Block(BlockType::Empty));
++            if opts.memory64() {
++                let max = u64::MAX / u64::from(elt_size);
++                self.instruction(I64Const(max.cast_signed()));
++            } else {
++                self.ptr_uconst(opts, u32::MAX / elt_size);
++            }
++            self.ptr_gt_u(opts);
++            self.instruction(If(BlockType::Empty));
++            self.trap(Trap::ListOutOfBounds);
++            self.instruction(End);
++        }
+         self.instruction(LocalGet(len_local));
+-        match opts.ptr() {
+-            // The source's list length is guaranteed to be less than 32-bits
+-            // so simply extend it up to a 64-bit type for the multiplication
+-            // below.
+-            ValType::I32 => self.instruction(I64ExtendI32U),
+-
+-            // If the source is a 64-bit memory then if the item length doesn't
+-            // fit in 32-bits the byte length definitely won't, so generate a
+-            // branch to our overflow trap here if any of the upper 32-bits are set.
+-            ValType::I64 => {
+-                self.instruction(I64Const(32));
+-                self.instruction(I64ShrU);
+-                self.instruction(I32WrapI64);
+-                self.instruction(BrIf(0));
+-                self.instruction(LocalGet(len_local));
+-            }
+-
+-            _ => unreachable!(),
+-        }
+-
+-        // Next perform a 64-bit multiplication with the element byte size that
+-        // is itself guaranteed to fit in 32-bits. The result is then checked
+-        // to see if we overflowed the 32-bit space. The two input operands to
+-        // the multiplication are guaranteed to be 32-bits at most which means
+-        // that this multiplication shouldn't overflow.
+-        //
+-        // The result of the multiplication is saved into a local as well to
+-        // get the result afterwards.
+-        self.instruction(I64Const(elt_size.into()));
+-        self.instruction(I64Mul);
+-        let tmp = self.local_tee_new_tmp(ValType::I64);
+-        // Branch to success if the upper 32-bits are zero, otherwise
+-        // fall-through to the trap.
+-        self.instruction(I64Const(32));
+-        self.instruction(I64ShrU);
+-        self.instruction(I64Eqz);
+-        self.instruction(BrIf(1));
+-        self.instruction(End);
+-        self.trap(Trap::ListOutOfBounds);
+-        self.instruction(End);
+-
+-        // If a fresh local was used to store the result of the multiplication
+-        // then convert it down to 32-bits which should be guaranteed to not
+-        // lose information at this point.
+-        if opts.ptr() == ValType::I64 {
+-            tmp
+-        } else {
+-            self.instruction(LocalGet(tmp.idx));
+-            self.instruction(I32WrapI64);
+-            self.free_temp_local(tmp);
+-            self.local_set_new_tmp(ValType::I32)
+-        }
+-    }
+-
++        if elt_size > 1 {
++            self.ptr_uconst(opts, elt_size);
++            self.ptr_mul(opts);
++        }
++        self.local_set_new_tmp(opts.ptr())
++    }
++
++    // Narrow only lengths already bounded by the sequence preamble or
++    // the string transcoder's byte limit.
+     fn convert_src_len_to_dst(
+diff --git a/tests/all/component_model.rs b/tests/all/component_model.rs
+--- a/tests/all/component_model.rs
++++ b/tests/all/component_model.rs
+@@ -14,2 +14,3 @@
+ mod call_hook;
++mod cm64_async;
+ mod dynamic;
+diff --git a/crates/environ/src/component/translate/inline.rs b/crates/environ/src/component/translate/inline.rs
+--- a/crates/environ/src/component/translate/inline.rs
++++ b/crates/environ/src/component/translate/inline.rs
+@@ -1141,4 +1141,4 @@
+                 let context64 = match types.module_types_builder().unwrap_func(*func)?.params() {
+-                    [WasmValType::I32, WasmValType::I32] => false,
+-                    [WasmValType::I32, WasmValType::I64] => true,
++                    [WasmValType::I32 | WasmValType::I64, WasmValType::I32] => false,
++                    [WasmValType::I32 | WasmValType::I64, WasmValType::I64] => true,
+                     _ => unreachable!("thread.new-indirect was validated before translation"),
+diff --git a/crates/environ/src/component.rs b/crates/environ/src/component.rs
+--- a/crates/environ/src/component.rs
++++ b/crates/environ/src/component.rs
+@@ -205,3 +205,3 @@
+             #[cfg(feature = "component-model-async")]
+-            thread_new_indirect(vmctx: vmctx, caller_instance: u32, func_ty_id: u32, context64: u32, func_table_idx: u32, func_idx: u32, context: u64) -> u64;
++            thread_new_indirect(vmctx: vmctx, caller_instance: u32, func_ty_id: u32, context64: u32, func_table_idx: u32, func_idx: u64, context: u64) -> u64;
+             #[cfg(feature = "component-model-async")]
+diff --git a/crates/cranelift/src/compiler/component.rs b/crates/cranelift/src/compiler/component.rs
+--- a/crates/cranelift/src/compiler/component.rs
++++ b/crates/cranelift/src/compiler/component.rs
+@@ -801,3 +801,3 @@
+                     TrapSentinel::NegativeOne,
+-                    WasmArgs::InRegistersWithU64(&[1]),
++                    WasmArgs::InRegistersWithU64(&[0, 1]),
+                     |me, params| {
+diff --git a/crates/wasmtime/src/runtime/vm/component/libcalls.rs b/crates/wasmtime/src/runtime/vm/component/libcalls.rs
+--- a/crates/wasmtime/src/runtime/vm/component/libcalls.rs
++++ b/crates/wasmtime/src/runtime/vm/component/libcalls.rs
+@@ -1397,3 +1397,3 @@
+     func_table_idx: u32,
+-    func_idx: u32,
++    func_idx: u64,
+     context: u64,
+diff --git a/crates/wasmtime/src/runtime/component/values.rs b/crates/wasmtime/src/runtime/component/values.rs
+--- a/crates/wasmtime/src/runtime/component/values.rs
++++ b/crates/wasmtime/src/runtime/component/values.rs
+@@ -539,4 +539,4 @@
+             (InterfaceType::Stream(_), _) => unexpected(ty, self),
+-            (InterfaceType::ErrorContext(_), Val::ErrorContext(ErrorContextAny(rep))) => {
+-                concurrent::lower_error_context_to_index(*rep, cx, ty)?.linear_lower_to_flat(
++            (InterfaceType::ErrorContext(_), Val::ErrorContext(context)) => {
++                concurrent::lower_error_context_to_index(context, cx, ty)?.linear_lower_to_flat(
+                     cx,
+@@ -701,4 +701,4 @@
+             (InterfaceType::Stream(_), _) => unexpected(ty, self),
+-            (InterfaceType::ErrorContext(_), Val::ErrorContext(ErrorContextAny(rep))) => {
+-                concurrent::lower_error_context_to_index(*rep, cx, ty)?.linear_lower_to_memory(
++            (InterfaceType::ErrorContext(_), Val::ErrorContext(context)) => {
++                concurrent::lower_error_context_to_index(context, cx, ty)?.linear_lower_to_memory(
+                     cx,
+@@ -1319,9 +1319,17 @@
+ ///
+-/// Note that this type is not usable at this time as its implementation has not
+-/// been filled out. There are no operations on this and there's additionally no
+-/// ability to "drop" or deallocate this index.
+-//
+-// FIXME(#11161) this needs to be filled out implementation-wise
+-#[derive(Debug, Clone, PartialEq, Eq)]
+-pub struct ErrorContextAny(pub(crate) u32);
++/// Clones share one host reference. Close once after the last use.
++#[derive(Debug, Clone)]
++pub struct ErrorContextAny {
++    pub(crate) store_id: crate::store::StoreId,
++    pub(crate) rep: u32,
++    #[cfg(feature = "component-model-async")]
++    pub(crate) closed: alloc::sync::Arc<core::sync::atomic::AtomicBool>,
++}
++
++impl PartialEq for ErrorContextAny {
++    fn eq(&self, other: &Self) -> bool {
++        self.store_id == other.store_id && self.rep == other.rep
++    }
++}
++impl Eq for ErrorContextAny {}
+ 
+diff --git a/crates/wasmtime/src/runtime/component/concurrent_disabled.rs b/crates/wasmtime/src/runtime/component/concurrent_disabled.rs
+--- a/crates/wasmtime/src/runtime/component/concurrent_disabled.rs
++++ b/crates/wasmtime/src/runtime/component/concurrent_disabled.rs
+@@ -28,3 +28,3 @@
+ pub(crate) fn lower_error_context_to_index<U>(
+-    _rep: u32,
++    _context: &super::values::ErrorContextAny,
+     _cx: &mut LowerContext<'_, U>,
+diff --git a/tests/all/component_model/cm64_async.rs b/tests/all/component_model/cm64_async.rs
+new file mode 100644
+--- /dev/null
++++ b/tests/all/component_model/cm64_async.rs
+@@ -0,0 +1,365 @@
++use std::pin::Pin;
++use std::task::{Context, Poll};
++use wasmtime::component::*;
++use wasmtime::{Config, Engine, Result, Store, StoreContextMut, Trap};
++
++type State = Vec<DynamicItem>;
++struct Token;
++struct Bytes(bool);
++
++impl StreamProducer<State> for Bytes {
++    type Item = u8;
++    type Buffer = VecBuffer<u8>;
++    fn poll_produce<'a>(mut self: Pin<&mut Self>, cx: &mut Context<'_>,
++        _: StoreContextMut<'a, State>, mut dst: Destination<'a, u8, Self::Buffer>,
++        _: bool) -> Poll<Result<StreamResult>> {
++        if !self.0 {
++            self.0 = true;
++            cx.waker().wake_by_ref();
++            return Poll::Pending;
++        }
++        dst.set_buffer(vec![65, 66, 67].into());
++        Poll::Ready(Ok(StreamResult::Dropped))
++    }
++}
++
++struct SendOne(Option<DynamicItem>, bool);
++
++impl DynamicFutureProducer<State> for SendOne {
++    fn poll_produce(mut self: Pin<&mut Self>, cx: &mut Context<'_>,
++        _: StoreContextMut<'_, State>, _: bool) -> Poll<Result<Option<DynamicItem>>> {
++        if !self.1 {
++            self.1 = true;
++            cx.waker().wake_by_ref();
++            return Poll::Pending;
++        }
++        Poll::Ready(Ok(self.0.take()))
++    }
++}
++
++impl DynamicStreamProducer<State> for SendOne {
++    fn poll_produce(mut self: Pin<&mut Self>, _: &mut Context<'_>, _: StoreContextMut<'_, State>,
++        capacity: Option<usize>, out: &mut Vec<DynamicItem>, finish: bool) -> Poll<Result<StreamResult>> {
++        if finish { return Poll::Ready(Ok(StreamResult::Cancelled)); }
++        if self.0.is_none() { return Poll::Pending; }
++        assert_eq!(capacity, Some(1));
++        out.push(self.0.take().unwrap());
++        Poll::Ready(Ok(StreamResult::Dropped))
++    }
++}
++
++struct Sink(bool);
++impl DynamicStreamConsumer<State> for Sink {
++    fn poll_consume(mut self: Pin<&mut Self>, cx: &mut Context<'_>, mut s: StoreContextMut<'_, State>,
++        input: &mut DynamicSource, _: bool) -> Poll<Result<StreamResult>> {
++        if !self.0 {
++            self.0 = true;
++            assert_eq!(input.len(), 1);
++            cx.waker().wake_by_ref();
++            return Poll::Pending;
++        }
++        let mut item = input.pop_front().unwrap();
++        if let DynamicItem::Value(Val::Resource(r)) = &item {
++            let rep = (*r).try_into_resource::<Token>(&mut s)?.rep();
++            item = DynamicItem::Value(Val::U32(rep));
++        }
++        s.data_mut().push(item);
++        Poll::Ready(Ok(StreamResult::Completed))
++    }
++}
++
++impl DynamicFutureConsumer<State> for Sink {
++    fn poll_consume(mut self: Pin<&mut Self>, cx: &mut Context<'_>, mut s: StoreContextMut<'_, State>,
++        item: &mut Option<DynamicItem>, _: bool) -> Poll<Result<()>> {
++        if !self.0 {
++            self.0 = true;
++            s.data_mut().push(item.take().unwrap());
++            cx.waker().wake_by_ref();
++            return Poll::Pending;
++        }
++        assert!(item.is_none());
++        Poll::Ready(Ok(()))
++    }
++}
++
++impl StreamConsumer<State> for Sink {
++    type Item = u8;
++    fn poll_consume(self: Pin<&mut Self>, _: &mut Context<'_>, mut s: StoreContextMut<'_, State>,
++        mut src: Source<'_, u8>, _: bool) -> Poll<Result<StreamResult>> {
++        let mut b: Option<u8> = None;
++        src.read(&mut s, &mut b)?;
++        s.data_mut().push(DynamicItem::Value(Val::U8(b.unwrap())));
++        Poll::Ready(Ok(StreamResult::Completed))
++    }
++}
++
++async fn setup(high: bool) -> Result<(Store<State>, Instance)> {
++    let mut c = Config::new();
++    c.wasm_memory64(true).wasm_component_model_memory64(true)
++        .wasm_component_model_async(true).wasm_component_model_async_stackful(true)
++        .concurrency_support(true);
++    let e = Engine::new(&c)?;
++    let wat = if high {
++        SHELL.replace("i64.const 0)", "i64.const 4294967304)")
++            .replace("mem\") i64 1", "mem\") i64 65537")
++    } else { SHELL.to_owned() };
++    let component = Component::new(&e, wat::parse_str(&wat)?)?;
++    let mut l = Linker::<State>::new(&e);
++    l.root().resource("token", ResourceType::host::<Token>(), |_, _| Ok(()))?;
++    l.root().func_new("sink", |mut s, _, args, _| {
++        let [Val::Stream(a), Val::Future(b)] = args else { unreachable!() };
++        a.clone().pipe_dynamic(&mut s, Sink(false))?;
++        b.clone().pipe_dynamic(s, Sink(false))
++    })?;
++    l.root().func_new_concurrent("open", |a, _, _, out| Box::pin(async move {
++        tokio::task::yield_now().await;
++        a.with(|mut s| -> Result<()> {
++            let bytes = StreamReader::new(&mut s, Bytes(false))?;
++            let number = FutureReader::new(&mut s, async {
++                tokio::task::yield_now().await;
++                Ok::<_, wasmtime::Error>(7u32)
++            })?;
++            out[0] = Val::Tuple(vec![
++                Val::Stream(bytes.try_into_stream_any(&mut s)?),
++                Val::Future(number.try_into_future_any(&mut s)?),
++                Val::Resource(Resource::<Token>::new_own(42).try_into_resource_any(&mut s)?),
++                Val::String("X".into()), Val::List(vec![Val::U8(99)]),
++            ]);
++            Ok(())
++        })
++    }))?;
++    let mut s = Store::new(&e, vec![]);
++    let i = l.instantiate_async(&mut s, &component).await?;
++    Ok((s, i))
++}
++
++async fn run(high: bool, count: u64) -> Result<()> {
++    let (mut s, i) = setup(high).await?;
++    assert_eq!(i.core_instance_count(&s)?, 2);
++    let h = i.core_instance(&s, 0)?.unwrap();
++    assert!(h.get_memory(&s, "mem").unwrap().ty(&s).is_64());
++    assert!(h.get_table(&s, "table").unwrap().ty(&s).is_64());
++    for n in [2, usize::MAX] { assert!(i.core_instance(&s, n)?.is_none()); }
++    let other = Store::new(s.engine(), ());
++    assert!(i.core_instance_count(&other).is_err());
++    assert!(i.core_instance(&other, 0).is_err());
++    let run = i.get_func(&mut s, "run").unwrap();
++    let Type::Future(t) = run.ty(&s).params().nth(1).unwrap().1 else { unreachable!() };
++    let msg = Val::Record(vec![("message".into(), Val::String("E".into()))]);
++    let item = DynamicItem::Value(Val::Result(Err(Some(Box::new(msg)))));
++    let f = FutureAny::new_dynamic(&mut s, t, SendOne(Some(item), false))?;
++    let args = [Val::U64(count), Val::Future(f)];
++    let mut out = [Val::U32(0)];
++    s.run_concurrent(async |a| run.call_concurrent(a, &args, &mut out).await).await??;
++    assert_eq!(out, [Val::U32(72)]);
++    assert_eq!(s.data(), &vec![DynamicItem::Value(Val::U32(42)), DynamicItem::Value(Val::U32(7))]);
++    Ok(())
++}
++
++#[tokio::test]
++async fn delayed_cm64() -> Result<()> {
++    run(false, 2).await?;
++    for count in [1u64 << 28, 1u64 << 32] {
++        assert_eq!(run(false, count).await.unwrap_err().downcast_ref::<Trap>(), Some(&Trap::StreamOpTooBig));
++    }
++    Ok(())
++}
++
++#[tokio::test]
++#[ignore = "requires sparse memory above 4 GiB"]
++async fn high_cm64() -> Result<()> { run(true, 2).await }
++
++#[tokio::test]
++async fn pipes() -> Result<()> {
++    let (mut s, i) = setup(false).await?;
++    let cancel = i.get_func(&mut s, "cancel").unwrap();
++    let Type::Stream(bytes) = cancel.ty(&s).params().next().unwrap().1 else { unreachable!() };
++    let pending = StreamAny::new_dynamic(&mut s, bytes.clone(), SendOne(None, false))?;
++    let args = [Val::Stream(pending)];
++    let mut out = [Val::U32(0)];
++    s.run_concurrent(async |a| cancel.call_concurrent(a, &args, &mut out).await).await??;
++    assert_eq!(out, [Val::U32(9)]);
++    let types = i.get_func(&mut s, "types").unwrap().ty(&s);
++    let mut p = types.params().map(|(_, t)| t);
++    let Type::Stream(unit) = p.next().unwrap() else { unreachable!() };
++    let Type::Future(f) = p.next().unwrap() else { unreachable!() };
++    let Type::Stream(list) = p.next().unwrap() else { unreachable!() };
++    let mut other = Store::new(s.engine(), State::new());
++    let empty = Component::new(s.engine(), wat::parse_str("(component)")?)?;
++    let zero = Linker::new(s.engine()).instantiate_async(&mut other, &empty).await?;
++    assert_eq!(zero.core_instance_count(&other)?, 0);
++    let mut stale = StreamAny::new_dynamic(&mut s, unit.clone(), SendOne(Some(DynamicItem::Unit), false))?;
++    assert!(stale.close(&mut other).is_err());
++    assert_eq!(stale.payload_type(), Some(unit));
++    stale.clone().pipe_dynamic(&mut s, Sink(false))?;
++    assert!(stale.close(&mut s).is_err());
++    let mut future = FutureAny::new_dynamic(&mut s, f, SendOne(Some(DynamicItem::Unit), false))?;
++    future.clone().pipe_dynamic(&mut s, Sink(false))?;
++    assert!(future.close(&mut s).is_err());
++    let make = |v| SendOne(Some(DynamicItem::Value(v)), false);
++    StreamAny::new_dynamic(&mut s, list, make(Val::List(vec![Val::U8(3)])))?
++        .pipe_dynamic(&mut s, Sink(false))?;
++    StreamReader::new(&mut s, vec![4u8])?.try_into_stream_any(&mut s)?
++        .pipe_dynamic(&mut s, Sink(false))?;
++    StreamAny::new_dynamic(&mut s, bytes, make(Val::U8(5)))?
++        .try_into_stream_reader::<u8>()?.pipe(&mut s, Sink(false))?;
++    let mut bad = StreamReader::new(&mut s, vec![3u32])?.try_into_stream_any(&mut s)?;
++    assert!(bad.clone().pipe_dynamic(&mut s, Sink(false)).is_err());
++    bad.close(&mut s)?;
++    assert!(stale.close(&mut s).is_err());
++    tokio::time::timeout(std::time::Duration::from_secs(10), s.run_concurrent(async |a| {
++        while a.with(|mut s| s.data_mut().len()) < 5 { tokio::task::yield_now().await; }
++        tokio::task::yield_now().await;
++    })).await??;
++    for expected in [Val::U8(4), Val::U8(5), Val::List(vec![Val::U8(3)])] {
++        assert!(s.data().contains(&DynamicItem::Value(expected)));
++    }
++    assert_eq!(s.data().iter().filter(|v| **v == DynamicItem::Unit).count(), 2);
++    Ok(())
++}
++
++const SHELL: &str = r#"(component
++  (import "token" (type $token (sub resource)))
++  (type $s (stream u8))
++  (type $f (future u32))
++  (type $rs (stream (own $token)))
++  (import "open" (func $open async (result (tuple $s $f (own $token) string (list u8)))))
++  (import "sink" (func $sink (param "s" $rs) (param "f" $f)))
++  (type $msg (record (field "message" string)))
++  (export $err "failure" (type $msg))
++  (type $finish (future (result (error $err))))
++  (core module $heap
++    (memory (export "mem") i64 1)
++    (table (export "table") i64 1 funcref)
++    (global $next (mut i64) (i64.const 256))
++    (func (export "alloc") (param i64 i64 i64 i64) (result i64)
++      (if (i64.gt_u (local.get 3) (i64.const 64)) (then unreachable))
++      (i64.add (i64.const 0) (global.get $next))
++      (global.set $next (i64.add (global.get $next) (i64.const 64)))))
++  (core instance $h (instantiate $heap))
++  (alias core export $h "mem" (core memory $m))
++  (alias core export $h "alloc" (core func $alloc))
++  (core func $open (canon lower (func $open) async (memory $m) (realloc $alloc)))
++  (core func $sink (canon lower (func $sink)))
++  (core func $new (canon waitable-set.new))
++  (core func $join (canon waitable.join))
++  (core func $wait (canon waitable-set.wait (memory $m)))
++  (core func $drop (canon waitable-set.drop))
++  (core func $sub (canon subtask.drop))
++  (core func $read (canon stream.read $s async (memory $m)))
++  (core func $get (canon future.read $f async (memory $m)))
++  (core func $end (canon future.read $finish async (memory $m) (realloc $alloc)))
++  (core func $cancel (canon stream.cancel-read $s))
++  (core func $ds (canon stream.drop-readable $s))
++  (core func $df (canon future.drop-readable $f))
++  (core func $de (canon future.drop-readable $finish))
++  (core func $ns (canon stream.new $rs))
++  (core func $nf (canon future.new $f))
++  (core func $put (canon stream.write $rs async (memory $m)))
++  (core func $set (canon future.write $f async (memory $m)))
++  (core func $ws (canon stream.drop-writable $rs))
++  (core func $wf (canon future.drop-writable $f))
++  (core func $ret (canon task.return (result u32)))
++  (core module $code
++    (import "" "mem" (memory i64 1))
++    (import "" "open" (func $open (param i64) (result i32)))
++    (import "" "sink" (func $sink (param i32 i32)))
++    (import "" "new" (func $new (result i32)))
++    (import "" "join" (func $join (param i32 i32)))
++    (import "" "wait" (func $wait (param i32 i64) (result i32)))
++    (import "" "drop" (func $drop (param i32)))
++    (import "" "sub" (func $sub (param i32)))
++    (import "" "read" (func $read (param i32 i64 i64) (result i64)))
++    (import "" "get" (func $get (param i32 i64) (result i32)))
++    (import "" "end" (func $end (param i32 i64) (result i32)))
++    (import "" "cancel" (func $cancel (param i32) (result i32)))
++    (import "" "ds" (func $ds (param i32)))
++    (import "" "df" (func $df (param i32)))
++    (import "" "de" (func $de (param i32)))
++    (import "" "ns" (func $ns (result i64)))
++    (import "" "nf" (func $nf (result i64)))
++    (import "" "put" (func $put (param i32 i64 i64) (result i64)))
++    (import "" "set" (func $set (param i32 i64) (result i32)))
++    (import "" "ws" (func $ws (param i32)))
++    (import "" "wf" (func $wf (param i32)))
++    (import "" "ret" (func $ret (param i32)))
++    (global $b i64 (i64.const 0))
++    (func $p (param i64) (result i64) (i64.add (global.get $b) (local.get 0)))
++    (func $eq (param i32 i32)
++      (if (i32.ne (local.get 0) (local.get 1)) (then unreachable)))
++    (func $event (param $h i32) (param $kind i32) (result i32) (local $w i32)
++      (call $join (local.get $h) (local.tee $w (call $new)))
++      (call $eq (call $wait (local.get $w) (call $p (i64.const 64))) (local.get $kind))
++      (call $eq (i32.load offset=64 (global.get $b)) (local.get $h))
++      (call $join (local.get $h) (i32.const 0))
++      (call $drop (local.get $w))
++      (i32.load offset=68 (global.get $b)))
++    (func $blocked (param i64)
++      (if (i64.ne (local.get 0) (i64.const -1)) (then unreachable)))
++    (func $hi (param i64) (result i32) (i32.wrap_i64 (i64.shr_u (local.get 0) (i64.const 32))))
++    (func (export "run") (param $n i64) (param $e i32)
++      (local $x i32) (local $s i32) (local $f i32) (local $r i64)
++      (local $a i64) (local $c i64)
++      (local.set $x (call $open (global.get $b)))
++      (call $eq (i32.and (local.get $x) (i32.const 15)) (i32.const 1))
++      (local.set $x (i32.shr_u (local.get $x) (i32.const 4)))
++      (call $eq (call $event (local.get $x) (i32.const 1)) (i32.const 2))
++      (call $sub (local.get $x))
++      (call $eq (i32.load8_u (i64.load offset=16 (global.get $b))) (i32.const 88))
++      (call $eq (i32.load8_u (i64.load offset=32 (global.get $b))) (i32.const 99))
++      (local.set $s (i32.load (global.get $b)))
++      (local.set $f (i32.load offset=4 (global.get $b)))
++      (call $blocked (call $read (local.get $s) (call $p (i64.const 80)) (local.get $n)))
++      (call $eq (call $event (local.get $s) (i32.const 2)) (i32.const 32))
++      (local.set $r (call $read (local.get $s) (call $p (i64.const 82)) (i64.const 8)))
++      (if (i64.eq (local.get $r) (i64.const -1))
++        (then (local.set $r (i64.extend_i32_u (call $event (local.get $s) (i32.const 2))))))
++      (if (i64.ne (local.get $r) (i64.const 17)) (then unreachable))
++      (call $eq (i32.load offset=80 (global.get $b)) (i32.const 0x434241))
++      (call $ds (local.get $s))
++      (call $eq (call $get (local.get $f) (call $p (i64.const 88))) (i32.const -1))
++      (call $eq (call $event (local.get $f) (i32.const 4)) (i32.const 0))
++      (call $df (local.get $f))
++      (call $eq (call $end (local.get $e) (call $p (i64.const 96))) (i32.const -1))
++      (call $eq (call $event (local.get $e) (i32.const 4)) (i32.const 0))
++      (call $de (local.get $e))
++      (call $eq (i32.load8_u offset=96 (global.get $b)) (i32.const 1))
++      (call $eq (i32.load8_u (i64.load offset=104 (global.get $b))) (i32.const 69))
++      (local.set $a (call $ns))
++      (local.set $c (call $nf))
++      (call $sink (i32.wrap_i64 (local.get $a)) (i32.wrap_i64 (local.get $c)))
++      (local.set $s (call $hi (local.get $a)))
++      (local.set $f (call $hi (local.get $c)))
++      (call $blocked (call $put (local.get $s) (call $p (i64.const 8)) (i64.const 1)))
++      (call $eq (call $event (local.get $s) (i32.const 3)) (i32.const 16))
++      (call $ws (local.get $s))
++      (call $eq (call $set (local.get $f) (call $p (i64.const 88))) (i32.const -1))
++      (call $eq (call $event (local.get $f) (i32.const 5)) (i32.const 0))
++      (call $wf (local.get $f))
++      (call $ret (i32.add (i32.load8_u offset=80 (global.get $b)) (i32.load offset=88 (global.get $b)))))
++    (func (export "cancel") (param $s i32)
++      (call $blocked (call $read (local.get $s) (global.get $b) (i64.const 1)))
++      (call $eq (call $cancel (local.get $s)) (i32.const 2))
++      (call $ds (local.get $s))
++      (call $ret (i32.const 9)))
++    (func (export "types") (param i32 i32 i32 i32)))
++  (core instance $i (instantiate $code (with "" (instance
++    (export "mem" (memory $m))
++    (export "open" (func $open)) (export "sink" (func $sink))
++    (export "new" (func $new)) (export "join" (func $join))
++    (export "wait" (func $wait)) (export "drop" (func $drop))
++    (export "sub" (func $sub)) (export "read" (func $read))
++    (export "get" (func $get)) (export "end" (func $end))
++    (export "cancel" (func $cancel)) (export "ds" (func $ds))
++    (export "df" (func $df)) (export "de" (func $de))
++    (export "ns" (func $ns)) (export "nf" (func $nf))
++    (export "put" (func $put)) (export "set" (func $set))
++    (export "ws" (func $ws)) (export "wf" (func $wf))
++    (export "ret" (func $ret))))))
++  (func (export "run") async (param "n" u64) (param "e" $finish) (result u32)
++    (canon lift (core func $i "run") async (memory $m)))
++  (func (export "cancel") async (param "s" $s) (result u32)
++    (canon lift (core func $i "cancel") async (memory $m)))
++  (func (export "types") (param "a" (stream)) (param "b" (future))
++    (param "c" (stream (list u8))) (param "d" $f)
++    (canon lift (core func $i "types"))))"#;
+diff --git a/crates/environ/src/component/types.rs b/crates/environ/src/component/types.rs
+--- a/crates/environ/src/component/types.rs
++++ b/crates/environ/src/component/types.rs
+@@ -736,6 +736,14 @@
+     (a + (b - 1)) & !(b - 1)
+ }
+ 
++const fn align_to_usize(a: usize, b: u32) -> usize {
++    assert!(b.is_power_of_two());
++    let mask = (b - 1) as usize;
++    a.checked_add(mask)
++        .expect("memory64 field alignment overflow")
++        & !mask
++}
++
+ const fn max(a: u32, b: u32) -> u32 {
+     if a > b { a } else { b }
+ }
+@@ -883,10 +891,12 @@
+ 
+     /// Same as `next_field64`, but bumps a usize pointer
+     pub fn next_field64_size(&self, offset: &mut usize) -> usize {
+-        let cur = u32::try_from(*offset).unwrap();
+-        let cur = align_to(cur, self.align64) + self.size64;
+-        *offset = usize::try_from(cur).unwrap();
+-        usize::try_from(cur - self.size64).unwrap()
++        let start = align_to_usize(*offset, self.align64);
++        let size = usize::try_from(self.size64).unwrap();
++        *offset = start
++            .checked_add(size)
++            .expect("memory64 field offset overflow");
++        start
+     }
+ 
+     /// Returns ABI information for a structure which contains `count` flags.

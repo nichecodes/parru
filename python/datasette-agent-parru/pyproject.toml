@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "datasette-agent-parru"
+version = "0.1.0a1"
+description = "Conversation-isolated Wasm64 Python execution for Datasette Agent"
+readme = "README.md"
+requires-python = ">=3.15.3"
+classifiers = ["Development Status :: 3 - Alpha"]
+license = "Apache-2.0"
+dependencies = [
+    "parru>=0.1.0a1,<0.2",
+    "datasette==1.0a49",
+    "datasette-agent==0.8a0",
+]
+
+[project.entry-points.datasette]
+agent_parru = "datasette_agent_parru"
+
+[tool.uv.sources]
+parru = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/datasette_agent_parru"]

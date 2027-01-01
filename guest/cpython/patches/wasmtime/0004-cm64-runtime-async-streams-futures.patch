@@ -1,0 +1,800 @@
+diff --git a/crates/wasmtime/src/runtime/component/concurrent.rs b/crates/wasmtime/src/runtime/component/concurrent.rs
+index 8c2a72f..4edb7f5 100644
+--- a/crates/wasmtime/src/runtime/component/concurrent.rs
++++ b/crates/wasmtime/src/runtime/component/concurrent.rs
+@@ -707,6 +707,13 @@ enum CallerInfo {
+     },
+ }
+ 
++fn fused_heap_pointer(params: &[ValRaw]) -> Result<ValRaw> {
++    params
++        .last()
++        .copied()
++        .ok_or_else(|| crate::format_err!("fused adapter heap pointer missing"))
++}
++
+ /// Indicates how a guest task is waiting on a waitable set.
+ enum WaitMode {
+     /// The guest task is waiting using `task.wait`
+@@ -1149,6 +1156,30 @@ fn invoke_callback(
+ }
+ 
+ impl<T> Store<T> {
++    /// Sets the maximum number of live entries in this Store's Component Model
++    /// Async resource table.
++    ///
++    /// This limit is independent of embedder-owned `ResourceTable` values. It
++    /// must be configured before the internal table has ever allocated a
++    /// component-async resource slot.
++    pub fn set_component_async_resource_limit(&mut self, max: usize) -> Result<()> {
++        ensure!(
++            self.as_context().0.concurrency_support(),
++            "component async resource limits require Config::concurrency_support",
++        );
++        let state = self
++            .as_context_mut()
++            .0
++            .concurrent_state_mut_without_forcing_current_thread();
++        let table = state.table.get_mut();
++        ensure!(
++            table.is_pristine(),
++            "component async resource limit must be configured before any resource slot is allocated",
++        );
++        table.set_max_capacity(max);
++        Ok(())
++    }
++
+     /// Convenience wrapper for [`StoreContextMut::run_concurrent`].
+     pub async fn run_concurrent<R>(&mut self, fun: impl AsyncFnOnce(&Accessor<T>) -> R) -> Result<R>
+     where
+@@ -2422,13 +2453,13 @@ impl StoreOpaque {
+         }
+         if cfg!(debug_assertions) {
+             *self.vm_store_context_mut().component_context_mut() =
+-                [u32::MAX; NUM_COMPONENT_CONTEXT_SLOTS];
++                [u64::MAX; NUM_COMPONENT_CONTEXT_SLOTS];
+         }
+         if let Some(thread) = thread.guest() {
+             let thread = self.concurrent_state_mut()?.get_mut(thread.thread)?;
+             let context = thread.context;
+             if cfg!(debug_assertions) {
+-                thread.context = [u32::MAX; NUM_COMPONENT_CONTEXT_SLOTS];
++                thread.context = [u64::MAX; NUM_COMPONENT_CONTEXT_SLOTS];
+             }
+             *self.vm_store_context_mut().component_context_mut() = context;
+         }
+@@ -3569,7 +3600,10 @@ impl Instance {
+         caller_info: CallerInfo,
+     ) -> Result<()> {
+         enum ResultInfo {
+-            Heap { results: u32 },
++            // Preserve the canonical address in its validated core type. The
++            // fused adapter signature supplies i32 for memory32 and i64 for
++            // memory64; interpreting it here would truncate memory64 pointers.
++            Heap { results: ValRaw },
+             Stack { result_count: u32 },
+         }
+ 
+@@ -3578,11 +3612,7 @@ impl Instance {
+                 has_result: true,
+                 params,
+             } => ResultInfo::Heap {
+-                // FIXME(#4311): needs to read an i64 for memory64
+-                results: match params.last() {
+-                    Some(r) => r.get_u32(),
+-                    None => bail_bug!("retptr missing"),
+-                },
++                results: fused_heap_pointer(params)?,
+             },
+             CallerInfo::Async {
+                 has_result: false, ..
+@@ -3591,11 +3621,7 @@ impl Instance {
+                 result_count,
+                 params,
+             } if *result_count > u32::try_from(MAX_FLAT_RESULTS)? => ResultInfo::Heap {
+-                // FIXME(#4311): needs to read an i64 for memory64
+-                results: match params.last() {
+-                    Some(r) => r.get_u32(),
+-                    None => bail_bug!("arg ptr missing"),
+-                },
++                results: fused_heap_pointer(params)?,
+             },
+             CallerInfo::Sync { result_count, .. } => ResultInfo::Stack {
+                 result_count: *result_count,
+@@ -3681,7 +3707,7 @@ impl Instance {
+                     let mut store = token.as_context_mut(store);
+                     let mut my_src = src.to_owned(); // TODO: use stack to avoid allocation?
+                     if let ResultInfo::Heap { results } = &result_info {
+-                        my_src.push(ValRaw::u32(*results));
++                        my_src.push(*results);
+                     }
+ 
+                     // SAFETY: `return_` is a valid `*mut VMFuncRef` from
+@@ -4194,7 +4220,7 @@ impl Instance {
+         let invalid = ty != lift.ty
+             || string_encoding != &lift.string_encoding
+             || match data_model {
+-                CanonicalOptionsDataModel::LinearMemory(opts) => match opts.memory {
++                CanonicalOptionsDataModel::LinearMemory(opts) => match opts.memory() {
+                     Some(memory) => {
+                         let expected = lift.memory.map(|v| v.as_ptr()).unwrap_or(ptr::null_mut());
+                         let actual = self.id().get(store).runtime_memory(memory);
+@@ -4418,7 +4444,7 @@ impl Instance {
+         store: &mut StoreOpaque,
+         options: OptionsIndex,
+         set: u32,
+-        payload: u32,
++        payload: usize,
+     ) -> Result<u32> {
+         let &CanonicalOptions {
+             instance: caller_instance,
+@@ -4448,7 +4474,7 @@ impl Instance {
+         store: &mut StoreOpaque,
+         options: OptionsIndex,
+         set: u32,
+-        payload: u32,
++        payload: usize,
+     ) -> Result<u32> {
+         let &CanonicalOptions {
+             instance: caller_instance,
+@@ -4491,9 +4517,10 @@ impl Instance {
+         mut store: StoreContextMut<T>,
+         runtime_instance: RuntimeComponentInstanceIndex,
+         start_func_ty: ModuleInternedTypeIndex,
++        context64: bool,
+         start_func_table_idx: RuntimeTableIndex,
+         start_func_idx: u32,
+-        context: i32,
++        context: u64,
+     ) -> Result<u32> {
+         log::trace!("creating new thread");
+ 
+@@ -4518,7 +4545,11 @@ impl Instance {
+                 );
+ 
+                 let mut store = token.as_context_mut(store);
+-                let mut params = [ValRaw::i32(context)];
++                let mut params = [if context64 {
++                    ValRaw::i64(context as i64)
++                } else {
++                    ValRaw::i32(context as u32 as i32)
++                }];
+                 // Use call_unchecked_raw rather than call or call_async, as we
+                 // don't want to run the function on a separate fiber if we're
+                 // running in an async store.
+@@ -4814,10 +4845,21 @@ impl Instance {
+                 }
+             }
+         };
++        let memory64 = self.options(store, params.options).memory64();
++        let raw_payload = if memory64 {
++            ValRaw::u64(u64::try_from(params.payload)?)
++        } else {
++            ValRaw::u32(u32::try_from(params.payload)?)
++        };
++        let payload_abi = CanonicalAbiInfo::record_static(&[
++            CanonicalAbiInfo::SCALAR4,
++            CanonicalAbiInfo::SCALAR4,
++        ]);
+         let ptr = crate::component::func::validate_inbounds_dynamic(
+-            &CanonicalAbiInfo::POINTER_PAIR,
++            &payload_abi,
++            memory64,
+             self.options_memory(store, params.options),
+-            &ValRaw::u32(params.payload),
++            &raw_payload,
+         )?;
+         let memory = self
+             .options_memory_range_mut(store, params.options, ptr, 8)
+@@ -5159,7 +5201,7 @@ pub trait VMComponentAsyncStore {
+         ty: TypeFutureTableIndex,
+         options: OptionsIndex,
+         future: u32,
+-        address: u32,
++        address: usize,
+     ) -> Result<u32>;
+ 
+     /// The `future.read` intrinsic.
+@@ -5170,7 +5212,7 @@ pub trait VMComponentAsyncStore {
+         ty: TypeFutureTableIndex,
+         options: OptionsIndex,
+         future: u32,
+-        address: u32,
++        address: usize,
+     ) -> Result<u32>;
+ 
+     /// The `future.drop-writable` intrinsic.
+@@ -5189,9 +5231,9 @@ pub trait VMComponentAsyncStore {
+         ty: TypeStreamTableIndex,
+         options: OptionsIndex,
+         stream: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+-    ) -> Result<u32>;
++    ) -> Result<u64>;
+ 
+     /// The `stream.read` intrinsic.
+     fn stream_read(
+@@ -5201,9 +5243,9 @@ pub trait VMComponentAsyncStore {
+         ty: TypeStreamTableIndex,
+         options: OptionsIndex,
+         stream: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+-    ) -> Result<u32>;
++    ) -> Result<u64>;
+ 
+     /// The "fast-path" implementation of the `stream.write` intrinsic for
+     /// "flat" (i.e. memcpy-able) payloads.
+@@ -5216,9 +5258,9 @@ pub trait VMComponentAsyncStore {
+         payload_size: u32,
+         payload_align: u32,
+         stream: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+-    ) -> Result<u32>;
++    ) -> Result<u64>;
+ 
+     /// The "fast-path" implementation of the `stream.read` intrinsic for "flat"
+     /// (i.e. memcpy-able) payloads.
+@@ -5231,9 +5273,9 @@ pub trait VMComponentAsyncStore {
+         payload_size: u32,
+         payload_align: u32,
+         stream: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+-    ) -> Result<u32>;
++    ) -> Result<u64>;
+ 
+     /// The `stream.drop-writable` intrinsic.
+     fn stream_drop_writable(
+@@ -5250,7 +5292,7 @@ pub trait VMComponentAsyncStore {
+         ty: TypeComponentLocalErrorContextTableIndex,
+         options: OptionsIndex,
+         err_ctx_handle: u32,
+-        debug_msg_address: u32,
++        debug_msg_address: usize,
+     ) -> Result<()>;
+ 
+     /// The `thread.new-indirect` intrinsic
+@@ -5259,9 +5301,10 @@ pub trait VMComponentAsyncStore {
+         instance: Instance,
+         caller: RuntimeComponentInstanceIndex,
+         func_ty_idx: ModuleInternedTypeIndex,
++        context64: bool,
+         start_func_table_idx: RuntimeTableIndex,
+         start_func_idx: u32,
+-        context: i32,
++        context: u64,
+     ) -> Result<u32>;
+ }
+ 
+@@ -5352,7 +5395,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+         ty: TypeFutureTableIndex,
+         options: OptionsIndex,
+         future: u32,
+-        address: u32,
++        address: usize,
+     ) -> Result<u32> {
+         instance
+             .guest_write(
+@@ -5375,7 +5418,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+         ty: TypeFutureTableIndex,
+         options: OptionsIndex,
+         future: u32,
+-        address: u32,
++        address: usize,
+     ) -> Result<u32> {
+         instance
+             .guest_read(
+@@ -5398,9 +5441,10 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+         ty: TypeStreamTableIndex,
+         options: OptionsIndex,
+         stream: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+-    ) -> Result<u32> {
++    ) -> Result<u64> {
++        let memory64 = instance.options(self, options).memory64();
+         instance
+             .guest_write(
+                 StoreContextMut(self),
+@@ -5412,7 +5456,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+                 address,
+                 count,
+             )
+-            .map(|result| result.encode())
++            .map(|result| result.encode_stream(memory64))
+     }
+ 
+     fn stream_read(
+@@ -5422,9 +5466,10 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+         ty: TypeStreamTableIndex,
+         options: OptionsIndex,
+         stream: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+-    ) -> Result<u32> {
++    ) -> Result<u64> {
++        let memory64 = instance.options(self, options).memory64();
+         instance
+             .guest_read(
+                 StoreContextMut(self),
+@@ -5436,7 +5481,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+                 address,
+                 count,
+             )
+-            .map(|result| result.encode())
++            .map(|result| result.encode_stream(memory64))
+     }
+ 
+     fn future_drop_writable(
+@@ -5457,9 +5502,10 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+         payload_size: u32,
+         payload_align: u32,
+         stream: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+-    ) -> Result<u32> {
++    ) -> Result<u64> {
++        let memory64 = instance.options(self, options).memory64();
+         instance
+             .guest_write(
+                 StoreContextMut(self),
+@@ -5474,7 +5520,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+                 address,
+                 count,
+             )
+-            .map(|result| result.encode())
++            .map(|result| result.encode_stream(memory64))
+     }
+ 
+     fn flat_stream_read(
+@@ -5486,9 +5532,10 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+         payload_size: u32,
+         payload_align: u32,
+         stream: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+-    ) -> Result<u32> {
++    ) -> Result<u64> {
++        let memory64 = instance.options(self, options).memory64();
+         instance
+             .guest_read(
+                 StoreContextMut(self),
+@@ -5503,7 +5550,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+                 address,
+                 count,
+             )
+-            .map(|result| result.encode())
++            .map(|result| result.encode_stream(memory64))
+     }
+ 
+     fn stream_drop_writable(
+@@ -5521,7 +5568,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+         ty: TypeComponentLocalErrorContextTableIndex,
+         options: OptionsIndex,
+         err_ctx_handle: u32,
+-        debug_msg_address: u32,
++        debug_msg_address: usize,
+     ) -> Result<()> {
+         instance.error_context_debug_message(
+             StoreContextMut(self),
+@@ -5537,14 +5584,16 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
+         instance: Instance,
+         caller: RuntimeComponentInstanceIndex,
+         func_ty_idx: ModuleInternedTypeIndex,
++        context64: bool,
+         start_func_table_idx: RuntimeTableIndex,
+         start_func_idx: u32,
+-        context: i32,
++        context: u64,
+     ) -> Result<u32> {
+         instance.thread_new_indirect(
+             StoreContextMut(self),
+             caller,
+             func_ty_idx,
++            context64,
+             start_func_table_idx,
+             start_func_idx,
+             context,
+@@ -5781,7 +5830,7 @@ impl WakeOnCancel {
+ pub struct GuestThread {
+     /// Context-local state used to implement the `context.{get,set}`
+     /// intrinsics.
+-    context: [u32; NUM_COMPONENT_CONTEXT_SLOTS],
++    context: [u64; NUM_COMPONENT_CONTEXT_SLOTS],
+     /// The owning guest task.
+     parent_task: TableId<GuestTask>,
+     /// If non-`None`, indicates that the thread is currently either waiting a
+@@ -7155,7 +7204,7 @@ fn unpack_callback_code(code: u32) -> (u32, u32) {
+ struct WaitableCheckParams {
+     set: TableId<WaitableSet>,
+     options: OptionsIndex,
+-    payload: u32,
++    payload: usize,
+ }
+ 
+ /// Indicates whether `ComponentInstance::waitable_check` is being called for
+@@ -7438,6 +7487,13 @@ mod tests {
+     use crate::store::AsStoreOpaque;
+     use crate::{Config, Engine};
+ 
++    #[test]
++    fn fused_heap_pointer_preserves_memory64_high_bits() {
++        let expected = 0x1_0000_0040_u64;
++        let actual = fused_heap_pointer(&[ValRaw::u64(expected)]).unwrap();
++        assert_eq!(actual.get_u64(), expected);
++    }
++
+     fn host_subtask(
+         state: HostTaskState,
+         event: Option<Event>,
+diff --git a/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs b/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs
+index f6d4703..d8c2278 100644
+--- a/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs
++++ b/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs
+@@ -80,6 +80,17 @@ impl ReturnCode {
+         }
+     }
+ 
++    /// Pack a direct `stream.{read,write}` result using the selected memory's
++    /// address width. The Component Model memory64 extension defines blocked
++    /// as all-ones at that width; other packed results remain 32-bit values.
++    pub fn encode_stream(&self, memory64: bool) -> u64 {
++        if memory64 && matches!(self, ReturnCode::Blocked) {
++            u64::MAX
++        } else {
++            u64::from(self.encode())
++        }
++    }
++
+     /// Returns `Self::Completed` with the specified count (or zero if
+     /// `matches!(kind, TransmitKind::Future)`)
+     fn completed(kind: TransmitKind, count: ItemCount) -> Self {
+@@ -265,13 +276,15 @@ fn lower<T: func::Lower + Send + 'static, B: WriteBuffer<T>, U: 'static>(
+ 
+     // Note that validation only happens with operations that have a payload.
+     if let Some(ty) = ty.payload(lower.types).copied() {
+-        if address % usize::try_from(T::ALIGN32)? != 0 {
++        let item_align = usize::try_from(lower.canonical_abi_align(&T::ABI))?;
++        let item_size = lower.canonical_abi_size(&T::ABI);
++        if address % item_align != 0 {
+             bail!("read pointer not aligned");
+         }
+         lower
+             .as_slice()
+             .get(address..)
+-            .and_then(|b| b.get(..T::SIZE32 * count))
++            .and_then(|b| b.get(..item_size.checked_mul(count)?))
+             .ok_or_else(|| crate::format_err!("read pointer out of bounds of memory"))?;
+ 
+         T::linear_store_list_to_memory(lower, ty, address, &buffer.remaining()[..count])?;
+@@ -302,12 +315,14 @@ fn lift<T: func::Lift + Send + 'static, B: ReadBuffer<T>>(
+             Some(ty) => ty,
+             None => bail_bug!("type required for non-unit lift"),
+         };
+-        if address % usize::try_from(T::ALIGN32)? != 0 {
++        let align = lift.canonical_abi_align(&T::ABI);
++        let size = lift.canonical_abi_size(&T::ABI);
++        if address % usize::try_from(align)? != 0 {
+             bail!("write pointer not aligned");
+         }
+         lift.memory()
+             .get(address..)
+-            .and_then(|b| b.get(..T::SIZE32 * count))
++            .and_then(|b| b.get(..size * count))
+             .ok_or_else(|| crate::format_err!("write pointer out of bounds of memory"))?;
+ 
+         let list = &WasmList::new(address, count, lift, ty)?;
+@@ -911,11 +926,12 @@ impl<'a, T> Source<'a, T> {
+             let cx = &mut LiftContext::new(&mut **store.0, options, instance)?;
+             let ty = ty.payload(cx.types);
+             let old_remaining = buffer.remaining_capacity();
++            let item_size = cx.canonical_abi_size(&T::ABI);
+             lift::<T, B>(
+                 cx,
+                 ty.copied(),
+                 buffer,
+-                address + (T::SIZE32 * guest_offset.as_usize()),
++                address + (item_size * guest_offset.as_usize()),
+                 count.as_usize() - guest_offset.as_usize(),
+             )?;
+ 
+@@ -3177,12 +3193,14 @@ async fn write<D: 'static, P: Send + 'static, T: func::Lower + 'static, B: Write
+                 let producer = producer.clone();
+                 move |mut store: StoreContextMut<D>| {
+                     let mut state = producer.take()?;
++                    let item_size = LowerContext::new(store.as_context_mut(), options, instance)
++                        .canonical_abi_size(&T::ABI);
+                     lower::<T, B, D>(
+                         store.as_context_mut(),
+                         instance,
+                         options,
+                         ty,
+-                        address + (T::SIZE32 * guest_offset.as_usize()),
++                        address + (item_size * guest_offset.as_usize()),
+                         count.as_usize() - guest_offset.as_usize(),
+                         &mut state.buffer,
+                     )?;
+@@ -3450,20 +3468,30 @@ impl Instance {
+         // Double-check that both buffers are properly aligned and in-bounds.
+         // This was already validated in `check_bounds` when the read/write was
+         // issued, so failure here is a bug.
+-        //
+-        // FIXME(#4311): this and the rest of this function use the 32-bit
+-        // layout of payloads, which needs memory64 handling.
++        let write_memory64 = write_instance.options(store, write_options).memory64();
++        let read_memory64 = read_instance.options(store, read_options).memory64();
+         let write_payload_ty = write_ty.payload(write_types);
+         let write_abi = match write_payload_ty {
+             Some(ty) => write_types.canonical_abi(ty),
+             None => &CanonicalAbiInfo::ZERO,
+         };
++        let write_item_size = usize::try_from(if write_memory64 {
++            write_abi.size64
++        } else {
++            write_abi.size32
++        })?;
++        let write_item_align = usize::try_from(if write_memory64 {
++            write_abi.align64
++        } else {
++            write_abi.align32
++        })?;
+         let write_length_in_bytes = match flat_abi {
+-            Some(abi) => usize::try_from(abi.size)? * count,
+-            None => usize::try_from(write_abi.size32)? * count,
+-        };
++            Some(abi) => usize::try_from(abi.size)?.checked_mul(count),
++            None => write_item_size.checked_mul(count),
++        }
++        .ok_or_else(|| crate::format_err!("write length overflow"))?;
+         if write_payload_ty.is_some() {
+-            if write_address % usize::try_from(write_abi.align32)? != 0 {
++            if write_address % write_item_align != 0 {
+                 bail_bug!("write pointer not aligned");
+             }
+             if write_instance
+@@ -3481,12 +3509,23 @@ impl Instance {
+             Some(ty) => read_types.canonical_abi(ty),
+             None => &CanonicalAbiInfo::ZERO,
+         };
++        let read_item_size = usize::try_from(if read_memory64 {
++            read_abi.size64
++        } else {
++            read_abi.size32
++        })?;
++        let read_item_align = usize::try_from(if read_memory64 {
++            read_abi.align64
++        } else {
++            read_abi.align32
++        })?;
+         let read_length_in_bytes = match flat_abi {
+-            Some(abi) => usize::try_from(abi.size)? * count,
+-            None => usize::try_from(read_abi.size32)? * count,
+-        };
++            Some(abi) => usize::try_from(abi.size)?.checked_mul(count),
++            None => read_item_size.checked_mul(count),
++        }
++        .ok_or_else(|| crate::format_err!("read length overflow"))?;
+         if read_payload_ty.is_some() {
+-            if read_address % usize::try_from(read_abi.align32)? != 0 {
++            if read_address % read_item_align != 0 {
+                 bail_bug!("read pointer not aligned");
+             }
+             if read_instance
+@@ -3524,10 +3563,17 @@ impl Instance {
+                 if let Some(val) = val {
+                     let lower =
+                         &mut LowerContext::new(store.as_context_mut(), read_options, read_instance);
++                    let memory64 = lower.memory64();
++                    let raw_addr = if memory64 {
++                        ValRaw::u64(u64::try_from(read_address)?)
++                    } else {
++                        ValRaw::u32(u32::try_from(read_address)?)
++                    };
+                     let ptr = func::validate_inbounds_dynamic(
+                         read_abi,
++                        memory64,
+                         lower.as_slice(),
+-                        &ValRaw::u32(read_address.try_into()?),
++                        &raw_addr,
+                     )?;
+                     let ty = match read_payload_ty {
+                         Some(ty) => ty,
+@@ -3613,7 +3659,7 @@ impl Instance {
+                     lift.consume_fuel_array(count, size_of::<Val>())?;
+ 
+                     let values = (0..count).map(|index| {
+-                        let size = usize::try_from(write_abi.size32)?;
++                        let size = write_item_size;
+                         Val::load(lift, *write_payload_ty, &bytes[(index * size)..][..size])
+                     });
+                     let values: Vec<_> = values.try_collect::<TryVec<_>, Error>()?.into();
+@@ -3626,7 +3672,7 @@ impl Instance {
+                     let mut ptr = read_address;
+                     for value in values {
+                         value.store(lower, *read_payload_ty, ptr)?;
+-                        ptr += usize::try_from(read_abi.size32)?;
++                        ptr += read_item_size;
+                     }
+                 }
+             }
+@@ -3654,10 +3700,13 @@ impl Instance {
+         let Some(payload) = payload else {
+             return Ok(());
+         };
++        let memory64 = self.options(store, options).memory64();
+         let abi = types.canonical_abi(&payload);
+-        // FIXME(#4311): needs memory64 handling
+-        let size = usize::try_from(abi.size32)?;
+-        let align = usize::try_from(abi.align32)?;
++        let (size, align) = if memory64 {
++            (usize::try_from(abi.size64)?, usize::try_from(abi.align64)?)
++        } else {
++            (usize::try_from(abi.size32)?, usize::try_from(abi.align32)?)
++        };
+         if address % align != 0 {
+             bail!("buffer pointer not aligned");
+         }
+@@ -3677,12 +3726,10 @@ impl Instance {
+         options: OptionsIndex,
+         flat_abi: Option<FlatAbi>,
+         handle: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+     ) -> Result<ReturnCode> {
+         let count = ItemCount::new(count)?;
+-
+-        let address = usize::try_from(address)?;
+         self.check_bounds(store.0, options, ty, address, count.as_usize())?;
+         let async_ = self.options(store.0, options).async_;
+         let (rep, state) = self.id().get_mut(store.0).get_mut_by_index(ty, handle)?;
+@@ -3800,11 +3847,14 @@ impl Instance {
+                     rep,
+                 )?;
+ 
++                let memory64 = read_instance.options(store.0, read_options).memory64();
+                 let instance = read_instance.id().get(store.0);
+                 let types = instance.component().types();
+-                // FIXME(#4311): needs memory64 handling
+                 let item_size = match read_ty.payload(types) {
+-                    Some(ty) => usize::try_from(types.canonical_abi(ty).size32)?,
++                    Some(ty) => {
++                        let abi = types.canonical_abi(ty);
++                        usize::try_from(if memory64 { abi.size64 } else { abi.size32 })?
++                    }
+                     None => 0,
+                 };
+                 let concurrent_state = store.0.concurrent_state_mut()?;
+@@ -3934,12 +3984,10 @@ impl Instance {
+         options: OptionsIndex,
+         flat_abi: Option<FlatAbi>,
+         handle: u32,
+-        address: u32,
++        address: usize,
+         count: u32,
+     ) -> Result<ReturnCode> {
+         let count = ItemCount::new(count)?;
+-
+-        let address = usize::try_from(address)?;
+         self.check_bounds(store.0, options, ty, address, count.as_usize())?;
+         let async_ = self.options(store.0, options).async_;
+         let (rep, state) = self.id().get_mut(store.0).get_mut_by_index(ty, handle)?;
+@@ -4041,11 +4089,14 @@ impl Instance {
+                     rep,
+                 )?;
+ 
++                let memory64 = write_instance.options(store.0, write_options).memory64();
+                 let instance = write_instance.id().get(store.0);
+                 let types = instance.component().types();
+-                // FIXME(#4311): needs memory64 handling
+                 let item_size = match write_ty.payload(types) {
+-                    Some(ty) => usize::try_from(types.canonical_abi(ty).size32)?,
++                    Some(ty) => {
++                        let abi = types.canonical_abi(ty);
++                        usize::try_from(if memory64 { abi.size64 } else { abi.size32 })?
++                    }
+                     None => 0,
+                 };
+                 let concurrent_state = store.0.concurrent_state_mut()?;
+@@ -4488,15 +4539,23 @@ impl Instance {
+         store: &mut StoreOpaque,
+         ty: TypeComponentLocalErrorContextTableIndex,
+         options: OptionsIndex,
+-        debug_msg_address: u32,
+-        debug_msg_len: u32,
++        debug_msg_address: usize,
++        debug_msg_len: usize,
+     ) -> Result<u32> {
+         let lift_ctx = &mut LiftContext::new(store, options, self)?;
+-        let debug_msg = String::linear_lift_from_flat(
+-            lift_ctx,
+-            InterfaceType::String,
+-            &[ValRaw::u32(debug_msg_address), ValRaw::u32(debug_msg_len)],
+-        )?;
++        let (address, len) = if lift_ctx.memory64() {
++            (
++                ValRaw::u64(u64::try_from(debug_msg_address)?),
++                ValRaw::u64(u64::try_from(debug_msg_len)?),
++            )
++        } else {
++            (
++                ValRaw::u32(u32::try_from(debug_msg_address)?),
++                ValRaw::u32(u32::try_from(debug_msg_len)?),
++            )
++        };
++        let debug_msg =
++            String::linear_lift_from_flat(lift_ctx, InterfaceType::String, &[address, len])?;
+ 
+         // Create a new ErrorContext that is tracked along with other concurrent state
+         let err_ctx = ErrorContextState { debug_msg };
+@@ -4531,7 +4590,7 @@ impl Instance {
+         ty: TypeComponentLocalErrorContextTableIndex,
+         options: OptionsIndex,
+         err_ctx_handle: u32,
+-        debug_msg_address: u32,
++        debug_msg_address: usize,
+     ) -> Result<()> {
+         // Retrieve the error context and internal debug message
+         let handle_table_id_rep = self
+@@ -4547,19 +4606,16 @@ impl Instance {
+         let debug_msg = debug_msg.clone();
+ 
+         let lower_cx = &mut LowerContext::new(store, options, self);
+-        let debug_msg_address = usize::try_from(debug_msg_address)?;
+-        if debug_msg_address % usize::try_from(<str as ComponentType>::ALIGN32)? != 0 {
++        let str_align = usize::try_from(lower_cx.canonical_abi_align(&<str as ComponentType>::ABI))?;
++        let str_size = lower_cx.canonical_abi_size(&<str as ComponentType>::ABI);
++        if debug_msg_address % str_align != 0 {
+             bail!("invalid debug message pointer: not aligned");
+         }
+-        // Lower the string into the component's memory.
+-        //
+-        // Note that the "8" here is the size of a WIT `string` in linear
+-        // memory, the ptr+length. This'll need to be updated when `memory64`
+-        // comes along. (FIXME(#4311))
++        // Lower the string `(ptr, len)` header (8 B for memory32, 16 B for memory64).
+         let offset = lower_cx
+             .as_slice()
+             .get(debug_msg_address..)
+-            .and_then(|b| b.get(..8))
++            .and_then(|b| b.get(..str_size))
+             .map(|_| debug_msg_address)
+             .ok_or_else(|| crate::format_err!("invalid debug message pointer: out of bounds"))?;
+         debug_msg
+@@ -5347,6 +5403,25 @@ mod tests {
+ 
+     static ENGINE: LazyLock<Engine> = LazyLock::new(Engine::default);
+ 
++    #[test]
++    fn memory64_stream_status_reserves_negative_two_for_unwind() {
++        assert_eq!(
++            ReturnCode::Blocked.encode_stream(false),
++            u64::from(u32::MAX)
++        );
++        assert_eq!(ReturnCode::Blocked.encode_stream(true), u64::MAX);
++
++        let maximum = ItemCount::new(ItemCount::MAX - 1).unwrap();
++        for code in [
++            ReturnCode::Completed(maximum),
++            ReturnCode::Dropped(maximum),
++            ReturnCode::Cancelled(maximum),
++        ] {
++            assert_eq!(code.encode_stream(false), code.encode_stream(true));
++            assert_ne!(code.encode_stream(true), u64::MAX - 1);
++        }
++    }
++
+     fn poll_future_producer<T>(rx: Pin<&mut T>, finish: bool) -> Poll<Result<Option<T::Item>>>
+     where
+         T: FutureProducer<()>,

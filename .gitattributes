@@ -1,0 +1,5 @@
+# Unified diffs require a single-space marker on blank context lines. Do not
+# mistake those payload markers for whitespace errors in Parru's own files;
+# each patch is separately applied to an authenticated upstream source and the
+# resulting source tree is checked for whitespace errors.
+guest/cpython/patches/**/*.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

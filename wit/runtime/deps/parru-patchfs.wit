@@ -1,0 +1,368 @@
+/// Parru non-POSIX, non-FUSE patch-based filesystem interface.
+///
+/// Backed on the Host by DuckDB 2.0.1+ (Sanakirja role: exact byte-span vertices,
+/// directed edges, branchable channels, structured conflicts, and SQL path search)
+/// paired with `fjall` (bounded immutable FastCDC BLAKE3 byte chunks).
+///
+/// Design invariants:
+/// - Uniform byte streams: zero plaintext-vs-binary heuristic and zero sacred
+///   line (`\n`) unit. Every byte stream is an ordered graph of exact byte-span
+///   vertices `(change-id, start-offset, end-offset)`.
+/// - Structured conflicts: concurrent merge conflicts live as graph edges in
+///   DuckDB and are inspected via typed records, never inline `<<<<<<<` markers.
+/// - Strictly non-POSIX: no host path join, no ambient root, no permissions/chmod,
+///   no inodes, no hardlinks, no `ioctl`/`fcntl`, no device/FIFO/socket nodes.
+/// - Memory64-safe: all offsets, lengths, and quotas use `u64` to support >4 GiB
+///   logical byte streams cleanly.
+package parru:patchfs@0.3.0;
+
+/// Capability-scoped patch-FS operations against a bound DuckDB + fjall channel.
+interface channel {
+  /// Normalized relative path whose components are arbitrary non-NUL bytes
+  /// separated by `/` with zero parent (`..`) escape above the channel root.
+  type byte-path = list<u8>;
+
+  /// 32-byte BLAKE3 cryptographic digest identifying an immutable patch change.
+  type change-id = list<u8>;
+
+  /// 32-byte Merkle/Sanakirja-style cryptographic hash of a channel's live graph state.
+  type state-hash = list<u8>;
+
+  /// Opaque host-issued token identifying a branchable channel across warm Store
+  /// calls and stateless FastMCP (>= 2026-07-28) requests.
+  type channel-token = string;
+
+  /// Access capability granted on a channel or byte-stream handle.
+  enum access-mode {
+    read-only,
+    read-write,
+  }
+
+  /// Non-POSIX node taxonomy: every tree entry is either an arbitrary uniform
+  /// byte stream or a directory namespace node.
+  enum node-kind {
+    byte-stream,
+    directory,
+  }
+
+  /// Classification of structured Pijul/ojo-style graph conflicts stored in DuckDB.
+  enum conflict-kind {
+    /// Concurrent non-commuting byte-span edits touching the same byte locus.
+    concurrent-edit,
+    /// Cyclic ordering edges introduced by concurrent insertions.
+    order-cycle,
+    /// Zombie-byte conflict where one change edited bytes deleted by another.
+    zombie-resurrection,
+    /// Concurrent directory/path topology mutations targeting the same path.
+    tree-divergence,
+  }
+
+  /// Exact byte-span vertex `(change, start-offset, end-offset)` in DuckDB.
+  /// Vertex splits rewrite metadata rows without duplicating payload chunks in `fjall`.
+  record vertex-id {
+    change: change-id,
+    start-offset: u64,
+    end-offset: u64,
+  }
+
+  /// One competing branch/change side of a structured conflict hunk.
+  record conflict-side {
+    change: change-id,
+    vertex: vertex-id,
+    /// Bounded leading bytes of this side for inspection (never line-delimited).
+    preview-bytes: list<u8>,
+    /// Exact total byte length of this conflicting vertex span.
+    total-bytes: u64,
+  }
+
+  /// Structured conflict record exposed directly from DuckDB conflict edges
+  /// without ever injecting inline conflict markers into stream bytes.
+  record conflict-hunk {
+    conflict-id: u64,
+    path: byte-path,
+    kind: conflict-kind,
+    /// Byte offset in the linearized view where the conflicting graph locus begins.
+    byte-offset: u64,
+    sides: list<conflict-side>,
+  }
+
+  /// Per-session storage quota vocabulary carried forward from `parru-os`.
+  record quota-limits {
+    max-open-handles: u32,
+    max-path-bytes: u32,
+    max-path-depth: u32,
+    max-directory-entries: u32,
+    max-read-bytes-per-op: u64,
+    max-write-bytes-per-op: u64,
+    max-total-read-bytes: u64,
+    max-total-write-bytes: u64,
+    max-logical-file-size: u64,
+  }
+
+  /// Non-POSIX metadata for a byte stream or directory in a channel's `tree_index`.
+  record node-stat {
+    kind: node-kind,
+    /// Exact logical byte length (`0` for directories).
+    byte-length: u64,
+    /// Root vertex anchor in the DuckDB patch graph.
+    root-vertex: vertex-id,
+    /// Most recent change touching this node in the bound channel.
+    latest-change: change-id,
+    /// Last modification timestamp in signed nanoseconds since Unix epoch.
+    modified-unix-nanos: s64,
+    /// True iff unresolved structured conflict edges exist on this node.
+    has-conflicts: bool,
+  }
+
+  /// Directory listing entry materialized from DuckDB `tree_index`.
+  record tree-entry {
+    /// Immediate component name bytes (no `/` or NUL).
+    name: byte-path,
+    /// Full normalized channel-relative byte path.
+    path: byte-path,
+    stat: node-stat,
+  }
+
+  /// Atomic byte-span splice patch operation on a uniform byte stream.
+  /// Deletes `delete-len` bytes starting at `offset` and inserts `insert-bytes`
+  /// at `offset` without assuming UTF-8 or newline boundaries.
+  record splice-op {
+    offset: u64,
+    delete-len: u64,
+    insert-bytes: list<u8>,
+  }
+
+  /// Immutable receipt returned when a patch mutation commits to DuckDB + fjall.
+  record patch-receipt {
+    change: change-id,
+    channel-state: state-hash,
+    new-byte-length: u64,
+    bytes-inserted: u64,
+    bytes-deleted: u64,
+  }
+
+  /// Metadata describing a bound patch-FS channel capability.
+  record channel-info {
+    token: channel-token,
+    name: string,
+    access: access-mode,
+    head-state: state-hash,
+    parent-channel: option<channel-token>,
+    quota: quota-limits,
+  }
+
+  /// Immutable point-in-time snapshot receipt for a channel state.
+  record snapshot-info {
+    snapshot-id: u64,
+    channel: channel-token,
+    state: state-hash,
+    created-unix-nanos: s64,
+  }
+
+  /// Stable error categories aligned with `parru_os::ErrorCode` plus patch-FS errors.
+  enum error-code {
+    access-denied,
+    already-exists,
+    cancelled,
+    conflict,
+    corrupt,
+    invalid-input,
+    invalid-revision,
+    is-directory,
+    not-directory,
+    not-empty,
+    not-found,
+    overflow,
+    quota-exceeded,
+    read-only,
+    stale-handle,
+    storage,
+    unsupported,
+  }
+
+  /// Typed patch-FS failure with diagnostic message (redacted on host if needed).
+  record patch-error {
+    code: error-code,
+    message: string,
+  }
+
+  /// Capability-scoped handle to a single uniform byte stream within a channel.
+  resource byte-handle {
+    /// Query current metadata and conflict status for this byte stream.
+    stat: async func() -> result<node-stat, patch-error>;
+
+    /// Bounded random-access byte-range read backed by DuckDB vertex traversal
+    /// and `fjall` FastCDC chunks. Returns fewer than `max-len` bytes at EOF.
+    read-range: async func(offset: u64, max-len: u64) -> result<list<u8>, patch-error>;
+
+    /// Native Component Model 0.3 streaming read starting at `offset` for at most
+    /// `max-len` bytes (or until EOF when `none`). Backpressured by the runtime.
+    read-stream: func(
+      offset: u64,
+      max-len: option<u64>,
+    ) -> tuple<stream<u8>, future<result<_, patch-error>>>;
+
+    /// Apply an ordered batch of exact byte-span splices as a single atomic patch.
+    splice: async func(
+      ops: list<splice-op>,
+      commit-message: option<string>,
+    ) -> result<patch-receipt, patch-error>;
+
+    /// Append bytes at the current logical end of the byte stream as an atomic patch.
+    append: async func(
+      data: list<u8>,
+      commit-message: option<string>,
+    ) -> result<patch-receipt, patch-error>;
+
+    /// Stream an arbitrary-sized splice/write payload into `fjall` FastCDC chunks
+    /// and record the resulting byte-span vertices in DuckDB atomically.
+    write-stream: func(
+      offset: u64,
+      replace-len: u64,
+      data: stream<u8>,
+      commit-message: option<string>,
+    ) -> future<result<patch-receipt, patch-error>>;
+
+    /// Resize the byte stream to `new-len` (truncating trailing spans or extending
+    /// with zero bytes) as an atomic patch.
+    truncate: async func(
+      new-len: u64,
+      commit-message: option<string>,
+    ) -> result<patch-receipt, patch-error>;
+
+    /// Inspect all unresolved structured conflict hunks on this byte stream.
+    list-conflicts: async func() -> result<list<conflict-hunk>, patch-error>;
+  }
+
+  /// Capability-scoped handle to a DuckDB + fjall patch-FS channel (branch).
+  resource channel-handle {
+    /// Inspect channel token, name, access mode, head state, and active quotas.
+    info: func() -> channel-info;
+
+    /// Lookup metadata for a normalized relative path in DuckDB `tree_index`.
+    lookup: async func(path: byte-path) -> result<node-stat, patch-error>;
+
+    /// Paginated directory listing ordered lexicographically by `name`.
+    /// Returns `(entries, next-cursor)`.
+    list-dir: async func(
+      path: byte-path,
+      cursor: option<byte-path>,
+      limit: u32,
+    ) -> result<tuple<list<tree-entry>, option<byte-path>>, patch-error>;
+
+    /// Open (and optionally create) a capability-scoped `byte-handle` at `path`.
+    open-stream: async func(
+      path: byte-path,
+      mode: access-mode,
+      create: bool,
+      exclusive: bool,
+    ) -> result<byte-handle, patch-error>;
+
+    /// Create a directory namespace node (optionally creating missing ancestors).
+    create-dir: async func(
+      path: byte-path,
+      recursive: bool,
+    ) -> result<patch-receipt, patch-error>;
+
+    /// Remove a byte stream or directory (failing with `not-empty` unless `recursive`).
+    remove-path: async func(
+      path: byte-path,
+      recursive: bool,
+    ) -> result<patch-receipt, patch-error>;
+
+    /// Atomically move/rename a path within the same channel via tree-edge patch.
+    move-path: async func(
+      from-path: byte-path,
+      to-path: byte-path,
+    ) -> result<patch-receipt, patch-error>;
+
+    /// Convenience one-shot byte-range read without retaining an open `byte-handle`.
+    read-range-at: async func(
+      path: byte-path,
+      offset: u64,
+      max-len: u64,
+    ) -> result<list<u8>, patch-error>;
+
+    /// Convenience one-shot atomic byte-span splice patch at `path`.
+    splice-at: async func(
+      path: byte-path,
+      ops: list<splice-op>,
+      commit-message: option<string>,
+    ) -> result<patch-receipt, patch-error>;
+
+    /// Inspect unresolved structured conflicts across the channel or under `path-prefix`.
+    list-conflicts: async func(
+      path-prefix: option<byte-path>,
+    ) -> result<list<conflict-hunk>, patch-error>;
+
+    /// Create an O(1) lightweight child channel (branch) forked from this channel's
+    /// current head state in DuckDB `channels`.
+    branch: async func(
+      new-name: string,
+      access: access-mode,
+    ) -> result<channel-handle, patch-error>;
+
+    /// Record an immutable point-in-time snapshot of this channel's current state hash.
+    snapshot: async func(label: option<string>) -> result<snapshot-info, patch-error>;
+  }
+
+  /// Acquire the default session-bound channel capability granted by the Host.
+  open-default: func() -> result<channel-handle, patch-error>;
+
+  /// Acquire a specific host-authorized channel capability by opaque token
+  /// (used for explicit channel tokens in stateless FastMCP and IPython magics).
+  open-by-token: async func(token: channel-token) -> result<channel-handle, patch-error>;
+
+  // Compatibility raw-handle operations for admitted CPython kernel-world shells.
+  record raw-stat {
+    status: s32,
+    is-dir: s32,
+    size-bytes: u64,
+    mtime-ns: s64,
+    has-conflicts: s32,
+    pad: s32,
+  }
+
+  record raw-dir-entry {
+    status: s32,
+    is-dir: s32,
+    name: string,
+  }
+
+  open: func(path: string, %flags: u32) -> s64;
+
+  close: func(handle: s64) -> s32;
+
+  read: func(
+    handle: s64,
+    offset: u64,
+    max-len: u64,
+  ) -> result<list<u8>, s32>;
+
+  splice: func(
+    handle: s64,
+    offset: u64,
+    delete-len: u64,
+    data: list<u8>,
+  ) -> s64;
+
+  truncate: func(handle: s64, new-size: u64) -> s32;
+
+  fdatasync: func(handle: s64) -> s32;
+
+  stat-raw: func(path: string) -> raw-stat;
+
+  fstat-raw: func(handle: s64) -> raw-stat;
+
+  unlink: func(path: string) -> s32;
+
+  mkdir: func(path: string) -> s32;
+
+  rmdir: func(path: string) -> s32;
+
+  rename: func(old-path: string, new-path: string) -> s32;
+
+  listdir-count: func(path: string) -> s64;
+
+  listdir-entry: func(path: string, index: s64) -> raw-dir-entry;
+}

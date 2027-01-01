@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "release_cutline": "0.0.2-alpha.1",
+  "generated_at_utc": "2026-12-30T04:31:11Z",
+  "fortran_used": false,
+  "faer_used": false,
+  "wasi_libc_used": false,
+  "wasm_gc_used": false,
+  "relaxed_simd_used": false,
+  "cwasm_deserialization_enabled": false,
+  "bundles": {
+    "openssl410": {
+      "version": "4.1.0",
+      "description": "openssl-4.1.0 (980 crypto + 55 ssl C files)",
+      "artifact": "openssl410.wasm",
+      "size_bytes": 2897867,
+      "sha256": "e79d8f9936a272b4d6326a324865fa250c405451b88f4369d7a50a47a4bd2d20",
+      "isa_extensions": [],
+      "dual_gate_required": false
+    },
+    "libffi_w64": {
+      "version": "0.0.2-alpha.1",
+      "description": "non-emscripten wasm64 typed indirect call ABI",
+      "artifact": "libffi_w64.wasm",
+      "size_bytes": 8419,
+      "sha256": "9a293d1a583cc8f0c7645241704ac060897ea8bf6e219486d8ae9cb61adadbd3",
+      "isa_extensions": [],
+      "dual_gate_required": false
+    },
+    "tcltk9": {
+      "version": "9.0.5",
+      "description": "tcl-core-9-0-5 + libtommath + Parru Tk 9 JSON driver",
+      "artifact": "tcltk9.wasm",
+      "size_bytes": 1723804,
+      "sha256": "7bd002da8f7197673f83b1c2a68f3d6e1648c3adabbbb7e55e62f1b331b25ab9",
+      "isa_extensions": [],
+      "dual_gate_required": false
+    },
+    "ncursesw": {
+      "version": "6.4",
+      "description": "ncurses-6.4 + embedded xterm-256color terminfo",
+      "artifact": "ncursesw.wasm",
+      "size_bytes": 15461,
+      "sha256": "0c72b8f42f471d5cd228c3e162395e40e4e5824727e3deefc6291fb1390b0054",
+      "isa_extensions": [],
+      "dual_gate_required": false
+    },
+    "libedit": {
+      "version": "20250104-3.1",
+      "description": "libedit-20250104-3.1 strlcpy/strlcat + tokenizer",
+      "artifact": "libedit.wasm",
+      "size_bytes": 1813,
+      "sha256": "0dad2abdf9127cb65983f227cf382a87a3fd86ebd9a68788206e736047b8f182",
+      "isa_extensions": [],
+      "dual_gate_required": false
+    },
+    "devtools": {
+      "version": "0.0.2-alpha.1",
+      "description": "Stage-1 ruff/ty-compatible PatchFS static checker",
+      "artifact": "parru-devtools-w64.wasm",
+      "size_bytes": 16842,
+      "sha256": "9e691f81480cf3d1ad94c338db602dc6c56b7c0cd15a2930ca0e1e20447c7d27",
+      "isa_extensions": [],
+      "dual_gate_required": false
+    },
+    "openblas_scalar": {
+      "version": "0.3.34+semicolon-lapack-13a86851",
+      "description": "OpenBLAS-0.3.34 generic 4x4 + ilayn/semicolon-lapack@13a86851c6 C11 LAPACK (0 v128)",
+      "artifact": "openblas_scalar.wasm",
+      "size_bytes": 51756,
+      "sha256": "2e98d14e838ebe6983173d9717afe29913678b4ae1a45b515c17175b34f6a4b7",
+      "isa_extensions": [],
+      "dual_gate_required": false
+    },
+    "openblas_simd128": {
+      "version": "0.3.34+semicolon-lapack-13a86851",
+      "description": "OpenBLAS-0.3.34 kernel/wasm/*128 + ilayn/semicolon-lapack@13a86851c6 C11 LAPACK (dual-gate v128)",
+      "artifact": "openblas_simd128.wasm",
+      "size_bytes": 49295,
+      "sha256": "60bc8b0c3516d58ec3eafbcc611b49a22e7c2d45af3fdad20774f95f95544fb2",
+      "isa_extensions": [
+        "simd128"
+      ],
+      "dual_gate_required": true
+    },
+    "scipy_xsf_scalar": {
+      "version": "2.0.0rc1+xsf-92888e60",
+      "description": "scipy/xsf@92888e60c07b + SciPy 2.0.0rc1 cdflib/minpack/dop/dfitpack + OpenLibm v0.8.8 (0 v128)",
+      "artifact": "scipy_xsf_scalar.wasm",
+      "size_bytes": 102229,
+      "sha256": "c117c4318ec0ebbe991fb5934af8f212291416860caa64df572d574b7055a50d",
+      "isa_extensions": [],
+      "dual_gate_required": false
+    },
+    "scipy_xsf_simd128": {
+      "version": "2.0.0rc1+xsf-92888e60",
+      "description": "scipy/xsf@92888e60c07b + SciPy 2.0.0rc1 cdflib/minpack/dop/dfitpack + portable f64x2 v128 (dual-gate)",
+      "artifact": "scipy_xsf_simd128.wasm",
+      "size_bytes": 115299,
+      "sha256": "3167c239eba592eb18083a8b051e87950cc3910ba04552cd587cc08954113470",
+      "isa_extensions": [
+        "simd128"
+      ],
+      "dual_gate_required": true
+    }
+  }
+}

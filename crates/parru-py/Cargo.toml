@@ -1,0 +1,27 @@
+[package]
+name = "parru-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "parru_py"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Enable for Python wheel / shared-extension builds; keep disabled by default so
+# `cargo test --offline -p parru-py` links cleanly against libpython on macOS.
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+pyo3 = { workspace = true }
+secretspec = { workspace = true }
+serde_json = { workspace = true }
+parru-l4os = { path = "../parru-l4os" }
+parru-os = { path = "../parru-os" }
+parru-runtime = { path = "../parru-runtime" }
+
+[dev-dependencies]
+tempfile = "=3.27.0"

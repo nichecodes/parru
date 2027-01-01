@@ -1,0 +1,30 @@
+// Parru v0.0.3 guest-internal libffi / ctypes trampoline ABI (@0.3.0).
+// All addresses are guest memory64 offsets; slots index the admitted core indirect table.
+
+package parru:ffi@0.3.0;
+
+interface abi {
+  ffi-call: func(
+    fn-slot: u64,
+    nfixed: u32,
+    nargs: u32,
+    rdesc: u64,
+    adesc: u64,
+    rval: u64,
+    avalues: u64,
+  ) -> s32;
+
+  ffi-alloc-closure-slot: func() -> u64;
+
+  ffi-prep-closure: func(
+    slot: u64,
+    nargs: u32,
+    rdesc: u64,
+    adesc: u64,
+    fun-slot: u64,
+    cif: u64,
+    user-data: u64,
+  ) -> s32;
+
+  ffi-free-closure: func(slot: u64) -> s32;
+}

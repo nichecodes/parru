@@ -1,0 +1,8 @@
+[package]
+name = "parru-rust-w64-dylink-shim"
+version = "0.1.0"
+edition = "2024"
+description = "Shared allocator + getentropy shim for Rust/PyO3 Wasm64 dylink.0 Python extensions"
+
+[lib]
+crate-type = ["rlib"]

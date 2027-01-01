@@ -1,0 +1,1730 @@
+diff --git a/crates/wasmtime/src/compile/code_builder.rs b/crates/wasmtime/src/compile/code_builder.rs
+index 3372917..5828008 100644
+--- a/crates/wasmtime/src/compile/code_builder.rs
++++ b/crates/wasmtime/src/compile/code_builder.rs
+@@ -874,6 +874,11 @@ pub struct HashedEngineCompileEnv<'a>(pub &'a Engine);
+ 
+ impl std::hash::Hash for HashedEngineCompileEnv<'_> {
+     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
++        // Isolate the global compilation cache from stock Wasmtime 48.0.1.
++        // The patch changes serialized component metadata and canonical-ABI
++        // code generation without changing the crates.io package version.
++        "parru-component-memory64".hash(hasher);
++
+         // Hash the compiler's state based on its target and configuration.
+         if let Some(compiler) = self.0.compiler() {
+             compiler.triple().hash(hasher);
+diff --git a/crates/wasmtime/src/engine/serialization.rs b/crates/wasmtime/src/engine/serialization.rs
+index 99e175b..21ddd5d 100644
+--- a/crates/wasmtime/src/engine/serialization.rs
++++ b/crates/wasmtime/src/engine/serialization.rs
+@@ -36,7 +36,10 @@ use object::{
+ use serde_derive::{Deserialize, Serialize};
+ use wasmtime_environ::{FlagValue, ObjectKind, OperatorCostStrategy, Tunables, obj};
+ 
+-const VERSION: u8 = 0;
++// Parru's component-memory64 patch adds address-width metadata to serialized
++// component state. Keep its artifacts fail-closed against stock Wasmtime
++// 48.0.1, whose engine-section format marker is zero.
++const VERSION: u8 = 2;
+ 
+ /// Verifies that the serialized engine in `mmap` is compatible with the
+ /// `engine` provided.
+@@ -541,12 +544,39 @@ impl Metadata<'_> {
+ mod test {
+     use super::*;
+     use crate::{Cache, Config, Module, OptLevel};
++    use object::{Object as _, ObjectSection as _};
+     use std::{
+         collections::hash_map::DefaultHasher,
+         hash::{Hash, Hasher},
+     };
+     use tempfile::TempDir;
+ 
++    #[test]
++    fn parru_memory64_artifacts_reject_stock_engine_marker() -> Result<()> {
++        let engine = Engine::default();
++        let module = Module::new(&engine, "(module (func))")?;
++        let mut bytes = module.serialize()?;
++
++        let file = object::File::parse(&*bytes)?;
++        let section = file
++            .section_by_name(obj::ELF_WASM_ENGINE)
++            .expect("serialized module must contain Wasmtime engine metadata");
++        let (offset, _) = section
++            .file_range()
++            .expect("engine metadata must occupy file bytes");
++        let offset = usize::try_from(offset)?;
++        drop(file);
++
++        assert_eq!(bytes[offset], VERSION);
++        bytes[offset] = 0;
++        // SAFETY: `bytes` came from this Engine immediately above. The only
++        // mutation selects stock Wasmtime 48.0.1's format marker, and the
++        // compatibility check must reject it before decoding patch metadata.
++        let error = unsafe { Module::deserialize(&engine, &bytes) }.unwrap_err();
++        assert_contains(&error, "mismatched version in engine section");
++        Ok(())
++    }
++
+     #[test]
+     fn test_architecture_mismatch() -> Result<()> {
+         let engine = Engine::default();
+diff --git a/crates/wasmtime/src/runtime/component/component.rs b/crates/wasmtime/src/runtime/component/component.rs
+index b7ead4c..22306c6 100644
+--- a/crates/wasmtime/src/runtime/component/component.rs
++++ b/crates/wasmtime/src/runtime/component/component.rs
+@@ -109,7 +109,8 @@ struct ComponentInner {
+     /// A cached handle to the `wasmtime::FuncType` for the canonical ABI's
+     /// `realloc`, to avoid the need to look up types in the registry and take
+     /// locks when calling `realloc` via `TypedFunc::call_raw`.
+-    realloc_func_type: Arc<FuncType>,
++    realloc32_func_type: Arc<FuncType>,
++    realloc64_func_type: Arc<FuncType>,
+ 
+     /// The checksum of the source binary from which the module was compiled.
+     checksum: WasmChecksum,
+@@ -480,11 +481,16 @@ impl Component {
+             })
+             .try_collect::<_, Error>()?;
+ 
+-        let realloc_func_type = try_new::<Arc<_>>(FuncType::try_new(
++        let realloc32_func_type = try_new::<Arc<_>>(FuncType::try_new(
+             engine,
+             [ValType::I32, ValType::I32, ValType::I32, ValType::I32],
+             [ValType::I32],
+         )?)?;
++        let realloc64_func_type = try_new::<Arc<_>>(FuncType::try_new(
++            engine,
++            [ValType::I64, ValType::I64, ValType::I64, ValType::I64],
++            [ValType::I64],
++        )?)?;
+ 
+         Ok(Component {
+             inner: try_new::<Arc<_>>(ComponentInner {
+@@ -495,7 +501,8 @@ impl Component {
+                 code,
+                 info,
+                 index,
+-                realloc_func_type,
++                realloc32_func_type,
++                realloc64_func_type,
+                 checksum,
+             })?,
+         })
+@@ -909,8 +916,12 @@ impl Component {
+         Arc::ptr_eq(&a.inner, &b.inner)
+     }
+ 
+-    pub(crate) fn realloc_func_ty(&self) -> &Arc<FuncType> {
+-        &self.inner.realloc_func_type
++    pub(crate) fn realloc_func_ty(&self, memory64: bool) -> &Arc<FuncType> {
++        if memory64 {
++            &self.inner.realloc64_func_type
++        } else {
++            &self.inner.realloc32_func_type
++        }
+     }
+ 
+     #[allow(
+diff --git a/crates/wasmtime/src/runtime/component/func.rs b/crates/wasmtime/src/runtime/component/func.rs
+index 1750a43..15cd51f 100644
+--- a/crates/wasmtime/src/runtime/component/func.rs
++++ b/crates/wasmtime/src/runtime/component/func.rs
+@@ -600,12 +600,14 @@ impl Func {
+         args: &[Val],
+         dst: &mut [MaybeUninit<ValRaw>],
+     ) -> Result<()> {
+-        let size = usize::try_from(params_ty.abi.size32).unwrap();
+-        let ptr = cx.realloc(0, 0, params_ty.abi.align32, size)?;
++        let size = cx.canonical_abi_size(&params_ty.abi);
++        let align = cx.canonical_abi_align(&params_ty.abi);
++        let ptr = cx.realloc(0, 0, align, size)?;
+         let mut offset = ptr;
+         for (ty, arg) in params_ty.types.iter().zip(args) {
+             let abi = cx.types.canonical_abi(ty);
+-            arg.store(cx, *ty, abi.next_field32_size(&mut offset))?;
++            let field_offset = cx.canonical_abi_next_field(abi, &mut offset);
++            arg.store(cx, *ty, field_offset)?;
+         }
+ 
+         dst[0].write(ValRaw::i64(ptr as i64));
+@@ -642,23 +644,28 @@ impl Func {
+         results_ty: &'a TypeTuple,
+         src: &mut core::slice::Iter<'_, ValRaw>,
+     ) -> Result<impl Iterator<Item = Result<Val>> + use<'a, 'b>> {
+-        // FIXME(#4311): needs to read an i64 for memory64
+-        let ptr = usize::try_from(src.next().unwrap().get_u32())?;
+-        if ptr % usize::try_from(results_ty.abi.align32)? != 0 {
++        let ptr = if cx.memory64() {
++            usize::try_from(src.next().unwrap().get_u64())?
++        } else {
++            usize::try_from(src.next().unwrap().get_u32())?
++        };
++        if ptr % usize::try_from(cx.canonical_abi_align(&results_ty.abi))? != 0 {
+             bail!("return pointer not aligned");
+         }
+ 
++        let result_size = cx.canonical_abi_size(&results_ty.abi);
+         let bytes = cx
+             .memory()
+             .get(ptr..)
+-            .and_then(|b| b.get(..usize::try_from(results_ty.abi.size32).unwrap()))
++            .and_then(|b| b.get(..result_size))
+             .ok_or_else(|| crate::format_err!("pointer out of bounds of memory"))?;
+ 
+         let mut offset = 0;
+         Ok(results_ty.types.iter().map(move |ty| {
+             let abi = cx.types.canonical_abi(ty);
+-            let offset = abi.next_field32_size(&mut offset);
+-            Val::load(cx, *ty, &bytes[offset..][..abi.size32 as usize])
++            let field_offset = cx.canonical_abi_next_field(abi, &mut offset);
++            let field_size = cx.canonical_abi_size(abi);
++            Val::load(cx, *ty, &bytes[field_offset..][..field_size])
+         }))
+     }
+ 
+diff --git a/crates/wasmtime/src/runtime/component/func/host.rs b/crates/wasmtime/src/runtime/component/func/host.rs
+index 4cb9fad..f3778d1 100644
+--- a/crates/wasmtime/src/runtime/component/func/host.rs
++++ b/crates/wasmtime/src/runtime/component/func/host.rs
+@@ -463,8 +463,10 @@ where
+             // return pointer, located after the parameters, is initialized
+             // by wasm and safe to read.
+             let ptr = unsafe { rest[0].assume_init_ref() };
++            let memory64 = lower.memory64();
+             Destination::Memory(validate_inbounds_dynamic(
+                 &result_tys.abi,
++                memory64,
+                 lower.as_slice(),
+                 ptr,
+             )?)
+@@ -513,7 +515,8 @@ where
+             // should be safe to use.
+             let ptr = unsafe { rest[0].assume_init_ref() };
+             let result_tys = &lower.types[fty.results];
+-            validate_inbounds_dynamic(&result_tys.abi, lower.as_slice(), ptr)?
++            let memory64 = lower.memory64();
++            validate_inbounds_dynamic(&result_tys.abi, memory64, lower.as_slice(), ptr)?
+         } else {
+             // If there's no return pointer then `R` should have an
+             // empty flat representation. In this situation pretend the return
+@@ -586,6 +589,7 @@ where
+                 let ptr = unsafe { storage[0].assume_init_ref() };
+                 Source::Memory(validate_inbounds_dynamic(
+                     &param_tys.abi,
++                    lift.memory64(),
+                     lift.memory(),
+                     ptr,
+                 )?)
+@@ -687,7 +691,8 @@ where
+                 P::linear_lift_from_flat(cx, ty, storage)
+             }
+             Source::Memory(offset) => {
+-                P::linear_lift_from_memory(cx, ty, &cx.memory()[offset..][..P::SIZE32])
++                let size = cx.canonical_abi_size(&P::ABI);
++                P::linear_lift_from_memory(cx, ty, &cx.memory()[offset..][..size])
+             }
+         }
+     }
+@@ -775,8 +780,9 @@ where
+             Source::Memory(mut offset) => {
+                 for ty in param_tys.types.iter() {
+                     let abi = cx.types.canonical_abi(ty);
+-                    let size = usize::try_from(abi.size32).unwrap();
+-                    let memory = &cx.memory()[abi.next_field32_size(&mut offset)..][..size];
++                    let size = cx.canonical_abi_size(abi);
++                    let field_offset = cx.canonical_abi_next_field(abi, &mut offset);
++                    let memory = &cx.memory()[field_offset..][..size];
+                     params.push(Val::load(cx, *ty, memory)?);
+                 }
+             }
+@@ -805,7 +811,8 @@ where
+             }
+             Destination::Memory(mut ptr) => {
+                 for (val, ty) in result_vals.iter().zip(result_tys.types.iter()) {
+-                    let offset = cx.types.canonical_abi(ty).next_field32_size(&mut ptr);
++                    let abi = cx.types.canonical_abi(ty);
++                    let offset = cx.canonical_abi_next_field(abi, &mut ptr);
+                     val.store(cx, *ty, offset)?;
+                 }
+             }
+@@ -816,15 +823,21 @@ where
+ 
+ pub(crate) fn validate_inbounds_dynamic(
+     abi: &CanonicalAbiInfo,
++    memory64: bool,
+     memory: &[u8],
+     ptr: &ValRaw,
+ ) -> Result<usize> {
+-    // FIXME(#4311): needs memory64 support
+-    let ptr = usize::try_from(ptr.get_u32())?;
+-    if ptr % usize::try_from(abi.align32)? != 0 {
++    let ptr = if memory64 {
++        usize::try_from(ptr.get_u64())?
++    } else {
++        usize::try_from(ptr.get_u32())?
++    };
++    let align = if memory64 { abi.align64 } else { abi.align32 };
++    let size = if memory64 { abi.size64 } else { abi.size32 };
++    if ptr % usize::try_from(align)? != 0 {
+         bail!("pointer not aligned");
+     }
+-    let end = match ptr.checked_add(usize::try_from(abi.size32).unwrap()) {
++    let end = match ptr.checked_add(usize::try_from(size).unwrap()) {
+         Some(n) => n,
+         None => bail!("pointer size overflow"),
+     };
+diff --git a/crates/wasmtime/src/runtime/component/func/options.rs b/crates/wasmtime/src/runtime/component/func/options.rs
+index a0c17f4..4eea450 100644
+--- a/crates/wasmtime/src/runtime/component/func/options.rs
++++ b/crates/wasmtime/src/runtime/component/func/options.rs
+@@ -15,7 +15,7 @@ use alloc::sync::Arc;
+ use core::pin::Pin;
+ use core::ptr::NonNull;
+ use wasmtime_environ::component::{
+-    CanonicalOptions, CanonicalOptionsDataModel, ComponentTypes, OptionsIndex,
++    CanonicalAbiInfo, CanonicalOptions, CanonicalOptionsDataModel, ComponentTypes, OptionsIndex,
+     TypeResourceTableIndex,
+ };
+ 
+@@ -121,6 +121,39 @@ impl<'a, T: 'static> LowerContext<'a, T> {
+         &self.instance().component().env_component().options[self.options]
+     }
+ 
++    /// Returns whether these options select a memory64 canonical ABI.
++    pub fn memory64(&self) -> bool {
++        self.options().memory64()
++    }
++
++    /// Returns the in-memory size for `abi` under these canonical options.
++    pub fn canonical_abi_size(&self, abi: &CanonicalAbiInfo) -> usize {
++        let size = if self.memory64() {
++            abi.size64
++        } else {
++            abi.size32
++        };
++        usize::try_from(size).unwrap()
++    }
++
++    /// Returns the in-memory alignment for `abi` under these canonical options.
++    pub fn canonical_abi_align(&self, abi: &CanonicalAbiInfo) -> u32 {
++        if self.memory64() {
++            abi.align64
++        } else {
++            abi.align32
++        }
++    }
++
++    /// Advances `offset` by one field using the layout selected by these options.
++    pub fn canonical_abi_next_field(&self, abi: &CanonicalAbiInfo, offset: &mut usize) -> usize {
++        if self.memory64() {
++            abi.next_field64_size(offset)
++        } else {
++            abi.next_field32_size(offset)
++        }
++    }
++
+     /// Returns a view into memory as a slice of bytes.
+     ///
+     /// # Panics
+@@ -172,6 +205,10 @@ impl<'a, T: 'static> LowerContext<'a, T> {
+         new_size: usize,
+     ) -> Result<usize> {
+         assert!(self.allow_realloc);
++        ensure!(
++            old_align.is_power_of_two(),
++            "realloc alignment must be a nonzero power of two"
++        );
+ 
+         // All calls to `realloc` options in the canonical ABI zero out the
+         // `context.{get,set}` slots for the duration of the call. This sort of
+@@ -187,7 +224,8 @@ impl<'a, T: 'static> LowerContext<'a, T> {
+         let (component, store) = self.instance.component_and_store_mut(self.store.0);
+         let instance = self.instance.id().get(store);
+         let options = &component.env_component().options[self.options];
+-        let realloc_ty = component.realloc_func_ty();
++        let memory64 = options.memory64();
++        let realloc_ty = component.realloc_func_ty(memory64);
+         let realloc = match options.data_model {
+             CanonicalOptionsDataModel::Gc {} => unreachable!(),
+             CanonicalOptionsDataModel::LinearMemory(m) => m.realloc.unwrap(),
+@@ -195,40 +233,59 @@ impl<'a, T: 'static> LowerContext<'a, T> {
+         let realloc = instance.runtime_realloc(realloc);
+         let mut flags = instance.instance_flags(options.instance);
+ 
+-        let params = (
+-            u32::try_from(old)?,
+-            u32::try_from(old_size)?,
+-            old_align,
+-            u32::try_from(new_size)?,
+-        );
+-
+-        // FIXME(#4311): needs memory64 treatment, where realloc's signature
+-        // uses i64 pointers and sizes
+-        type ReallocFunc = crate::TypedFunc<(u32, u32, u32, u32), u32>;
+-
+-        // Invoke the wasm malloc function using its raw and statically known
+-        // signature.
+-        //
++        // Invoke the wasm realloc function using the signature selected by the
++        // canonical options' memory (per instance, supporting mixed 32/64).
+         // Per the canonical ABI `realloc` always runs with `may_leave` cleared
+         // so it can't call imports or intrinsics.
+-        let result = unsafe {
+-            let prev_may_leave = flags.may_leave();
+-            flags.set_may_leave(store, false);
+-            let result = ReallocFunc::call_raw(
+-                &mut StoreContextMut(store),
+-                &realloc_ty,
+-                realloc,
+-                params,
+-                CallKind::Component,
++        let result: usize = if memory64 {
++            type ReallocFunc64 = crate::TypedFunc<(u64, u64, u64, u64), u64>;
++            let params = (
++                u64::try_from(old)?,
++                u64::try_from(old_size)?,
++                u64::from(old_align),
++                u64::try_from(new_size)?,
+             );
+-            flags.set_may_leave(store, prev_may_leave);
+-            result?
++            unsafe {
++                let prev_may_leave = flags.may_leave();
++                flags.set_may_leave(store, false);
++                let result = ReallocFunc64::call_raw(
++                    &mut StoreContextMut(store),
++                    &realloc_ty,
++                    realloc,
++                    params,
++                    CallKind::Component,
++                );
++                flags.set_may_leave(store, prev_may_leave);
++                result?
++            }
++            .try_into()?
++        } else {
++            type ReallocFunc32 = crate::TypedFunc<(u32, u32, u32, u32), u32>;
++            let params = (
++                u32::try_from(old)?,
++                u32::try_from(old_size)?,
++                old_align,
++                u32::try_from(new_size)?,
++            );
++            unsafe {
++                let prev_may_leave = flags.may_leave();
++                flags.set_may_leave(store, false);
++                let result = ReallocFunc32::call_raw(
++                    &mut StoreContextMut(store),
++                    &realloc_ty,
++                    realloc,
++                    params,
++                    CallKind::Component,
++                );
++                flags.set_may_leave(store, prev_may_leave);
++                result?
++            }
++            .try_into()?
+         };
+ 
+-        if result % old_align != 0 {
++        if result % usize::try_from(old_align)? != 0 {
+             bail!("realloc return: result not aligned");
+         }
+-        let result = usize::try_from(result)?;
+ 
+         if self
+             .as_slice()
+@@ -448,6 +505,39 @@ impl<'a> LiftContext<'a> {
+         &self.instance.component().env_component().options[self.options]
+     }
+ 
++    /// Returns whether these options select a memory64 canonical ABI.
++    pub fn memory64(&self) -> bool {
++        self.options().memory64()
++    }
++
++    /// Returns the in-memory size for `abi` under these canonical options.
++    pub fn canonical_abi_size(&self, abi: &CanonicalAbiInfo) -> usize {
++        let size = if self.memory64() {
++            abi.size64
++        } else {
++            abi.size32
++        };
++        usize::try_from(size).unwrap()
++    }
++
++    /// Returns the in-memory alignment for `abi` under these canonical options.
++    pub fn canonical_abi_align(&self, abi: &CanonicalAbiInfo) -> u32 {
++        if self.memory64() {
++            abi.align64
++        } else {
++            abi.align32
++        }
++    }
++
++    /// Advances `offset` by one field using the layout selected by these options.
++    pub fn canonical_abi_next_field(&self, abi: &CanonicalAbiInfo, offset: &mut usize) -> usize {
++        if self.memory64() {
++            abi.next_field64_size(offset)
++        } else {
++            abi.next_field32_size(offset)
++        }
++    }
++
+     /// Returns the `OptionsIndex` being used during lifting.
+     pub fn options_index(&self) -> OptionsIndex {
+         self.options
+diff --git a/crates/wasmtime/src/runtime/component/func/typed.rs b/crates/wasmtime/src/runtime/component/func/typed.rs
+index d298514..fde73e6 100644
+--- a/crates/wasmtime/src/runtime/component/func/typed.rs
++++ b/crates/wasmtime/src/runtime/component/func/typed.rs
+@@ -313,7 +313,12 @@ where
+         //
+         // Note that `realloc` will bake in a check that the returned pointer is
+         // in-bounds.
+-        let ptr = cx.realloc(0, 0, Params::ALIGN32, Params::SIZE32)?;
++        let (align, size) = if cx.memory64() {
++            (Params::ALIGN64, Params::SIZE64)
++        } else {
++            (Params::ALIGN32, Params::SIZE32)
++        };
++        let ptr = cx.realloc(0, 0, align, size)?;
+         params.linear_lower_to_memory(cx, ty, ptr)?;
+ 
+         // Note that the pointer here is stored as a 64-bit integer. This allows
+@@ -351,16 +356,27 @@ where
+         dst: &ValRaw,
+     ) -> Result<Return> {
+         assert!(Return::flatten_count() > MAX_FLAT_RESULTS);
+-        // FIXME(#4311): needs to read an i64 for memory64
+-        let ptr = usize::try_from(dst.get_u32())?;
+-        if ptr % usize::try_from(Return::ALIGN32)? != 0 {
++        let (ptr, align, size) = if cx.memory64() {
++            (
++                usize::try_from(dst.get_u64())?,
++                Return::ALIGN64,
++                Return::SIZE64,
++            )
++        } else {
++            (
++                usize::try_from(dst.get_u32())?,
++                Return::ALIGN32,
++                Return::SIZE32,
++            )
++        };
++        if ptr % usize::try_from(align)? != 0 {
+             bail!("return pointer not aligned");
+         }
+ 
+         let bytes = cx
+             .memory()
+             .get(ptr..)
+-            .and_then(|b| b.get(..Return::SIZE32))
++            .and_then(|b| b.get(..size))
+             .ok_or_else(|| crate::format_err!("pointer out of bounds of memory"))?;
+         Return::linear_lift_from_memory(cx, ty, bytes)
+     }
+@@ -526,6 +542,10 @@ pub unsafe trait ComponentType: Send + Sync {
+     const SIZE32: usize = Self::ABI.size32 as usize;
+     #[doc(hidden)]
+     const ALIGN32: u32 = Self::ABI.align32;
++    #[doc(hidden)]
++    const SIZE64: usize = Self::ABI.size64 as usize;
++    #[doc(hidden)]
++    const ALIGN64: u32 = Self::ABI.align64;
+ 
+     #[doc(hidden)]
+     const IS_RUST_UNIT_TYPE: bool = false;
+@@ -562,6 +582,7 @@ pub unsafe trait ComponentVariant: ComponentType {
+     const CASES: &'static [Option<CanonicalAbiInfo>];
+     const INFO: VariantInfo = VariantInfo::new_static(Self::CASES);
+     const PAYLOAD_OFFSET32: usize = Self::INFO.payload_offset32 as usize;
++    const PAYLOAD_OFFSET64: usize = Self::INFO.payload_offset64 as usize;
+ }
+ 
+ /// Host types which can be passed to WebAssembly components.
+@@ -657,7 +678,11 @@ pub unsafe trait Lower: ComponentType {
+     {
+         for item in items {
+             item.linear_lower_to_memory(cx, ty, offset)?;
+-            offset += Self::SIZE32;
++            offset += if cx.memory64() {
++                Self::SIZE64
++            } else {
++                Self::SIZE32
++            };
+         }
+         Ok(())
+     }
+@@ -1283,19 +1308,29 @@ fn lift_pointer_pair_from_flat(
+     cx: &mut LiftContext<'_>,
+     src: &[ValRaw; 2],
+ ) -> Result<(usize, usize)> {
+-    // FIXME(#4311): needs memory64 treatment
+-    let _ = cx; // this will be needed for memory64 in the future
+-    let ptr = src[0].get_u32();
+-    let len = src[1].get_u32();
+-    Ok((usize::try_from(ptr)?, usize::try_from(len)?))
++    if cx.memory64() {
++        Ok((
++            usize::try_from(src[0].get_u64())?,
++            usize::try_from(src[1].get_u64())?,
++        ))
++    } else {
++        Ok((
++            usize::try_from(src[0].get_u32())?,
++            usize::try_from(src[1].get_u32())?,
++        ))
++    }
+ }
+ 
+ fn lift_pointer_pair_from_memory(cx: &mut LiftContext<'_>, bytes: &[u8]) -> Result<(usize, usize)> {
+-    // FIXME(#4311): needs memory64 treatment
+-    let _ = cx; // this will be needed for memory64 in the future
+-    let ptr = u32::from_le_bytes(*bytes[..4].as_array().unwrap());
+-    let len = u32::from_le_bytes(*bytes[4..].as_array().unwrap());
+-    Ok((usize::try_from(ptr)?, usize::try_from(len)?))
++    if cx.memory64() {
++        let ptr = u64::from_le_bytes(*bytes[..8].as_array().unwrap());
++        let len = u64::from_le_bytes(*bytes[8..16].as_array().unwrap());
++        Ok((usize::try_from(ptr)?, usize::try_from(len)?))
++    } else {
++        let ptr = u32::from_le_bytes(*bytes[..4].as_array().unwrap());
++        let len = u32::from_le_bytes(*bytes[4..8].as_array().unwrap());
++        Ok((usize::try_from(ptr)?, usize::try_from(len)?))
++    }
+ }
+ 
+ fn lower_pointer_pair_to_flat<T>(
+@@ -1317,14 +1352,23 @@ fn lower_pointer_pair_to_memory<T>(
+     ptr: usize,
+     len: usize,
+ ) {
+-    // FIXME(#4311): needs memory64 handling
+-    *cx.get(offset + 0) = u32::try_from(ptr).unwrap().to_le_bytes();
+-    *cx.get(offset + 4) = u32::try_from(len).unwrap().to_le_bytes();
++    if cx.memory64() {
++        *cx.get(offset + 0) = u64::try_from(ptr).unwrap().to_le_bytes();
++        *cx.get(offset + 8) = u64::try_from(len).unwrap().to_le_bytes();
++    } else {
++        *cx.get(offset + 0) = u32::try_from(ptr).unwrap().to_le_bytes();
++        *cx.get(offset + 4) = u32::try_from(len).unwrap().to_le_bytes();
++    }
+ }
+ 
+-// FIXME(#4311): these probably need different constants for memory64
+-const UTF16_TAG: usize = 1 << 31;
+-const MAX_STRING_BYTE_LENGTH: usize = (1 << 31) - 1;
++fn utf16_tag(memory64: bool) -> Result<usize> {
++    usize::try_from(if memory64 { 1_u64 << 63 } else { 1_u64 << 31 })
++        .context("memory64 canonical ABI requires a 64-bit host address space")
++}
++
++fn max_string_byte_length(memory64: bool) -> Result<usize> {
++    Ok(utf16_tag(memory64)? - 1)
++}
+ 
+ // Note that this is similar to `ComponentType for WasmStr` except it can only
+ // be used for lowering, not lifting.
+@@ -1361,7 +1405,7 @@ unsafe impl Lower for str {
+         offset: usize,
+     ) -> Result<()> {
+         debug_assert!(matches!(ty, InterfaceType::String));
+-        debug_assert!(offset % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(offset % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap() == 0);
+         let (ptr, len) = lower_string(cx, self)?;
+         lower_pointer_pair_to_memory(cx, offset, ptr, len);
+         Ok(())
+@@ -1384,13 +1428,15 @@ fn lower_string<T>(cx: &mut LowerContext<'_, T>, string: &str) -> Result<(usize,
+     // to simd-accelerated helpers in the `encoding_rs` crate. This is ok though
+     // because we can fake that the host string was already stored in latin1
+     // format and follow that copy pattern instead.
++    let max_string_byte_length = max_string_byte_length(cx.memory64())?;
++    let utf16_tag = utf16_tag(cx.memory64())?;
+     match cx.options().string_encoding {
+         // This corresponds to `store_string_copy` in the canonical ABI where
+         // the host's representation is utf-8 and the wasm module wants utf-8 so
+         // a copy is all that's needed (and the `realloc` can be precise for the
+         // initial memory allocation).
+         StringEncoding::Utf8 => {
+-            if string.len() > MAX_STRING_BYTE_LENGTH {
++            if string.len() > max_string_byte_length {
+                 bail!(
+                     "string length of {} too large to copy into wasm",
+                     string.len()
+@@ -1407,7 +1453,7 @@ fn lower_string<T>(cx: &mut LowerContext<'_, T>, string: &str) -> Result<(usize,
+         // necessary.
+         StringEncoding::Utf16 => {
+             let size = string.len() * 2;
+-            if size > MAX_STRING_BYTE_LENGTH {
++            if size > max_string_byte_length {
+                 bail!(
+                     "string length of {} too large to copy into wasm",
+                     string.len()
+@@ -1449,7 +1495,7 @@ fn lower_string<T>(cx: &mut LowerContext<'_, T>, string: &str) -> Result<(usize,
+                     .len()
+                     .checked_mul(2)
+                     .ok_or_else(|| format_err!("byte length overflow"))?;
+-                if worst_case > MAX_STRING_BYTE_LENGTH {
++                if worst_case > max_string_byte_length {
+                     bail!("byte length too large");
+                 }
+                 ptr = cx.realloc(ptr, bytes.len(), 2, worst_case)?;
+@@ -1475,7 +1521,7 @@ fn lower_string<T>(cx: &mut LowerContext<'_, T>, string: &str) -> Result<(usize,
+                 if worst_case > 2 * result {
+                     ptr = cx.realloc(ptr, worst_case, 2, 2 * result)?;
+                 }
+-                return Ok((ptr, result | UTF16_TAG));
++                return Ok((ptr, result | utf16_tag));
+             }
+             if result < bytes.len() {
+                 ptr = cx.realloc(ptr, bytes.len(), 2, result)?;
+@@ -1518,20 +1564,22 @@ fn lower_string<T>(cx: &mut LowerContext<'_, T>, string: &str) -> Result<(usize,
+ pub struct WasmStr {
+     ptr: usize,
+     len: usize,
++    utf16_tag: usize,
+     options: OptionsIndex,
+     instance: Instance,
+ }
+ 
+ impl WasmStr {
+     pub(crate) fn new(ptr: usize, len: usize, cx: &mut LiftContext<'_>) -> Result<WasmStr> {
++        let utf16_tag = utf16_tag(cx.memory64())?;
+         let (byte_len, align) = match cx.options().string_encoding {
+             StringEncoding::Utf8 => (Some(len), 1_usize),
+             StringEncoding::Utf16 => (len.checked_mul(2), 2),
+             StringEncoding::CompactUtf16 => {
+-                if len & UTF16_TAG == 0 {
++                if len & utf16_tag == 0 {
+                     (Some(len), 2)
+                 } else {
+-                    ((len ^ UTF16_TAG).checked_mul(2), 2)
++                    ((len ^ utf16_tag).checked_mul(2), 2)
+                 }
+             }
+         };
+@@ -1546,6 +1594,7 @@ impl WasmStr {
+         Ok(WasmStr {
+             ptr,
+             len,
++            utf16_tag,
+             options: cx.options_index(),
+             instance: cx.instance_handle(),
+         })
+@@ -1591,10 +1640,10 @@ impl WasmStr {
+             StringEncoding::Utf8 => self.decode_utf8(memory),
+             StringEncoding::Utf16 => self.decode_utf16(memory, self.len),
+             StringEncoding::CompactUtf16 => {
+-                if self.len & UTF16_TAG == 0 {
++                if self.len & self.utf16_tag == 0 {
+                     self.decode_latin1(memory)
+                 } else {
+-                    self.decode_utf16(memory, self.len ^ UTF16_TAG)
++                    self.decode_utf16(memory, self.len ^ self.utf16_tag)
+                 }
+             }
+         }
+@@ -1660,7 +1709,11 @@ unsafe impl Lift for WasmStr {
+         bytes: &[u8],
+     ) -> Result<Self> {
+         debug_assert!(matches!(ty, InterfaceType::String));
+-        debug_assert!((bytes.as_ptr() as usize) % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(
++            (bytes.as_ptr() as usize)
++                % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap()
++                == 0
++        );
+         let (ptr, len) = lift_pointer_pair_from_memory(cx, bytes)?;
+         WasmStr::new(ptr, len, cx)
+     }
+@@ -1711,7 +1764,7 @@ where
+             InterfaceType::List(i) => cx.types[i].element,
+             _ => bad_type_info(),
+         };
+-        debug_assert!(offset % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(offset % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap() == 0);
+         let (ptr, len) = lower_list(cx, elem, self)?;
+         lower_pointer_pair_to_memory(cx, offset, ptr, len);
+         Ok(())
+@@ -1741,12 +1794,12 @@ fn lower_list<T, U>(
+ where
+     T: Lower,
+ {
+-    let elem_size = T::SIZE32;
++    let elem_size = cx.canonical_abi_size(&T::ABI);
+     let size = list
+         .len()
+         .checked_mul(elem_size)
+         .ok_or_else(|| format_err!("size overflow copying a list"))?;
+-    let ptr = cx.realloc(0, 0, T::ALIGN32, size)?;
++    let ptr = cx.realloc(0, 0, cx.canonical_abi_align(&T::ABI), size)?;
+     T::linear_store_list_to_memory(cx, ty, ptr, list)?;
+     Ok((ptr, list.len()))
+ }
+@@ -1783,14 +1836,15 @@ impl<T: Lift> WasmList<T> {
+         cx: &mut LiftContext<'_>,
+         elem: InterfaceType,
+     ) -> Result<WasmList<T>> {
++        let elem_size = cx.canonical_abi_size(&T::ABI);
+         match len
+-            .checked_mul(T::SIZE32)
++            .checked_mul(elem_size)
+             .and_then(|len| ptr.checked_add(len))
+         {
+             Some(n) if n <= cx.memory().len() => cx.consume_fuel_array(len, size_of::<T>())?,
+             _ => bail!("list pointer/length out of bounds of memory"),
+         }
+-        if ptr % usize::try_from(T::ALIGN32)? != 0 {
++        if ptr % usize::try_from(cx.canonical_abi_align(&T::ABI))? != 0 {
+             bail!("list pointer is not aligned")
+         }
+         Ok(WasmList {
+@@ -1842,7 +1896,8 @@ impl<T: Lift> WasmList<T> {
+         // (and wasm memory can only grow). This could theoretically be
+         // unchecked indexing if we're confident enough and it's actually a perf
+         // issue one day.
+-        let bytes = &cx.memory()[self.ptr + index * T::SIZE32..][..T::SIZE32];
++        let elem_size = cx.canonical_abi_size(&T::ABI);
++        let bytes = &cx.memory()[self.ptr + index * elem_size..][..elem_size];
+         Some(T::linear_lift_from_memory(cx, self.elem, bytes))
+     }
+ 
+@@ -1951,7 +2006,11 @@ unsafe impl<T: Lift> Lift for WasmList<T> {
+             InterfaceType::List(i) => cx.types[i].element,
+             _ => bad_type_info(),
+         };
+-        debug_assert!((bytes.as_ptr() as usize) % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(
++            (bytes.as_ptr() as usize)
++                % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap()
++                == 0
++        );
+         let (ptr, len) = lift_pointer_pair_from_memory(cx, bytes)?;
+         WasmList::new(ptr, len, cx, elem)
+     }
+@@ -2070,7 +2129,11 @@ macro_rules! map_lifts {
+                 ty: InterfaceType,
+                 bytes: &[u8],
+             ) -> Result<Self> {
+-                debug_assert!((bytes.as_ptr() as usize) % (Self::ALIGN32 as usize) == 0);
++                debug_assert!(
++                    (bytes.as_ptr() as usize)
++                        % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap()
++                        == 0
++                );
+                 let (ptr, len) = lift_pointer_pair_from_memory(cx, bytes)?;
+                 lift_map(cx, ty, ptr, len)
+             }
+@@ -2111,7 +2174,10 @@ where
+     V: Lower + 'a,
+ {
+     let map = map_abi(ty, &cx.types);
+-    debug_assert!(offset % (CanonicalAbiInfo::POINTER_PAIR.align32 as usize) == 0);
++    debug_assert!(
++        offset % usize::try_from(cx.canonical_abi_align(&CanonicalAbiInfo::POINTER_PAIR)).unwrap()
++            == 0
++    );
+     let (ptr, len) = lower_map_iter(cx, map, entries)?;
+     lower_pointer_pair_to_memory(cx, offset, ptr, len);
+     Ok(())
+@@ -2127,10 +2193,17 @@ where
+     V: Lower + 'a,
+ {
+     let len = entries.len();
++    let entry_size = cx.canonical_abi_size(&map.entry_abi);
++    let entry_align = cx.canonical_abi_align(&map.entry_abi);
++    let value_offset = if cx.memory64() {
++        usize::try_from(map.value_offset64)?
++    } else {
++        usize::try_from(map.value_offset32)?
++    };
+     let size = len
+-        .checked_mul(usize::try_from(map.entry_abi.size32)?)
++        .checked_mul(entry_size)
+         .ok_or_else(|| format_err!("size overflow copying a map"))?;
+-    let ptr = cx.realloc(0, 0, map.entry_abi.align32, size)?;
++    let ptr = cx.realloc(0, 0, entry_align, size)?;
+ 
+     let mut entry_offset = ptr;
+     for (key, value) in entries {
+@@ -2141,9 +2214,9 @@ where
+             value,
+             cx,
+             map.value,
+-            entry_offset + usize::try_from(map.value_offset32)?,
++            entry_offset + value_offset,
+         )?;
+-        entry_offset += usize::try_from(map.entry_abi.size32)?;
++        entry_offset += entry_size;
+     }
+ 
+     Ok((ptr, len))
+@@ -2218,26 +2291,34 @@ where
+     V: Lift,
+ {
+     let map = map_abi(ty, &cx.types);
++    let entry_size = cx.canonical_abi_size(&map.entry_abi);
++    let entry_align = cx.canonical_abi_align(&map.entry_abi);
++    let value_offset = if cx.memory64() {
++        usize::try_from(map.value_offset64)?
++    } else {
++        usize::try_from(map.value_offset32)?
++    };
++    let key_size = cx.canonical_abi_size(&K::ABI);
++    let value_size = cx.canonical_abi_size(&V::ABI);
+     match len
+-        .checked_mul(usize::try_from(map.entry_abi.size32)?)
++        .checked_mul(entry_size)
+         .and_then(|total| ptr.checked_add(total))
+     {
+         Some(n) if n <= cx.memory().len() => cx.consume_fuel_array(len, size_of::<(K, V)>())?,
+         _ => bail!("map pointer/length out of bounds of memory"),
+     }
+-    if ptr % (map.entry_abi.align32 as usize) != 0 {
++    if ptr % usize::try_from(entry_align)? != 0 {
+         bail!("map pointer is not aligned");
+     }
+ 
+     let mut result = M::with_capacity(len)?;
+     for i in 0..len {
+-        let entry_base = ptr + (i * usize::try_from(map.entry_abi.size32)?);
++        let entry_base = ptr + (i * entry_size);
+ 
+-        let key_bytes = &cx.memory()[entry_base..][..K::SIZE32];
++        let key_bytes = &cx.memory()[entry_base..][..key_size];
+         let key = K::linear_lift_from_memory(cx, map.key, key_bytes)?;
+ 
+-        let value_bytes =
+-            &cx.memory()[entry_base + usize::try_from(map.value_offset32)?..][..V::SIZE32];
++        let value_bytes = &cx.memory()[entry_base + value_offset..][..value_size];
+         let value = V::linear_lift_from_memory(cx, map.value, value_bytes)?;
+ 
+         result.push(key, value)?;
+@@ -2496,7 +2577,7 @@ where
+         ty: InterfaceType,
+         offset: usize,
+     ) -> Result<()> {
+-        debug_assert!(offset % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(offset % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap() == 0);
+         let payload = match ty {
+             InterfaceType::Option(ty) => cx.types[ty].ty,
+             _ => bad_type_info(),
+@@ -2507,11 +2588,12 @@ where
+             }
+             Some(val) => {
+                 cx.get::<1>(offset)[0] = 1;
+-                val.linear_lower_to_memory(
+-                    cx,
+-                    payload,
+-                    offset + (Self::INFO.payload_offset32 as usize),
+-                )?;
++                let payload_offset = if cx.memory64() {
++                    Self::PAYLOAD_OFFSET64
++                } else {
++                    Self::PAYLOAD_OFFSET32
++                };
++                val.linear_lower_to_memory(cx, payload, offset + payload_offset)?;
+             }
+         }
+         Ok(())
+@@ -2543,13 +2625,22 @@ where
+         ty: InterfaceType,
+         bytes: &[u8],
+     ) -> Result<Self> {
+-        debug_assert!((bytes.as_ptr() as usize) % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(
++            (bytes.as_ptr() as usize)
++                % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap()
++                == 0
++        );
+         let payload_ty = match ty {
+             InterfaceType::Option(ty) => cx.types[ty].ty,
+             _ => bad_type_info(),
+         };
+         let discrim = bytes[0];
+-        let payload = &bytes[Self::INFO.payload_offset32 as usize..];
++        let payload_offset = if cx.memory64() {
++            Self::PAYLOAD_OFFSET64
++        } else {
++            Self::PAYLOAD_OFFSET32
++        };
++        let payload = &bytes[payload_offset..];
+         match discrim {
+             0 => Ok(None),
+             1 => Ok(Some(T::linear_lift_from_memory(cx, payload_ty, payload)?)),
+@@ -2762,8 +2853,12 @@ where
+             }
+             _ => bad_type_info(),
+         };
+-        debug_assert!(offset % (Self::ALIGN32 as usize) == 0);
+-        let payload_offset = Self::INFO.payload_offset32 as usize;
++        debug_assert!(offset % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap() == 0);
++        let payload_offset = if cx.memory64() {
++            Self::PAYLOAD_OFFSET64
++        } else {
++            Self::PAYLOAD_OFFSET32
++        };
+         match self {
+             Ok(e) => {
+                 cx.get::<1>(offset)[0] = 0;
+@@ -2832,9 +2927,20 @@ where
+         ty: InterfaceType,
+         bytes: &[u8],
+     ) -> Result<Self> {
+-        debug_assert!((bytes.as_ptr() as usize) % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(
++            (bytes.as_ptr() as usize)
++                % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap()
++                == 0
++        );
+         let discrim = bytes[0];
+-        let payload = &bytes[Self::INFO.payload_offset32 as usize..];
++        let payload_offset = if cx.memory64() {
++            Self::PAYLOAD_OFFSET64
++        } else {
++            Self::PAYLOAD_OFFSET32
++        };
++        let payload = &bytes[payload_offset..];
++        let ok_size = cx.canonical_abi_size(&T::ABI);
++        let err_size = cx.canonical_abi_size(&E::ABI);
+         let (ok, err) = match ty {
+             InterfaceType::Result(ty) => {
+                 let ty = &cx.types[ty];
+@@ -2843,8 +2949,8 @@ where
+             _ => bad_type_info(),
+         };
+         match discrim {
+-            0 => Ok(Ok(load_option(cx, ok, &payload[..T::SIZE32])?)),
+-            1 => Ok(Err(load_option(cx, err, &payload[..E::SIZE32])?)),
++            0 => Ok(Ok(load_option(cx, ok, &payload[..ok_size])?)),
++            1 => Ok(Err(load_option(cx, err, &payload[..err_size])?)),
+             _ => bail!("invalid expected discriminant"),
+         }
+     }
+@@ -2986,7 +3092,9 @@ macro_rules! impl_component_ty_for_tuples {
+                 ty: InterfaceType,
+                 mut _offset: usize,
+             ) -> Result<()> {
+-                debug_assert!(_offset % (Self::ALIGN32 as usize) == 0);
++                let _memory64 = cx.memory64();
++                let _align = if _memory64 { Self::ALIGN64 } else { Self::ALIGN32 };
++                debug_assert!(_offset % (_align as usize) == 0);
+                 let types = match ty {
+                     InterfaceType::Tuple(t) => &cx.types[t].types,
+                     _ => bad_type_info(),
+@@ -2995,7 +3103,12 @@ macro_rules! impl_component_ty_for_tuples {
+                 let mut _types = types.iter();
+                 $(
+                     let ty = *_types.next().unwrap_or_else(bad_type_info);
+-                    $t.linear_lower_to_memory(cx, ty, $t::ABI.next_field32_size(&mut _offset))?;
++                    let _field_offset = if _memory64 {
++                        $t::ABI.next_field64_size(&mut _offset)
++                    } else {
++                        $t::ABI.next_field32_size(&mut _offset)
++                    };
++                    $t.linear_lower_to_memory(cx, ty, _field_offset)?;
+                 )*
+                 Ok(())
+             }
+@@ -3023,7 +3136,9 @@ macro_rules! impl_component_ty_for_tuples {
+ 
+             #[inline]
+             fn linear_lift_from_memory(cx: &mut LiftContext<'_>, ty: InterfaceType, bytes: &[u8]) -> Result<Self> {
+-                debug_assert!((bytes.as_ptr() as usize) % (Self::ALIGN32 as usize) == 0);
++                let _memory64 = cx.memory64();
++                let _align = if _memory64 { Self::ALIGN64 } else { Self::ALIGN32 };
++                debug_assert!((bytes.as_ptr() as usize) % (_align as usize) == 0);
+                 let types = match ty {
+                     InterfaceType::Tuple(t) => &cx.types[t].types,
+                     _ => bad_type_info(),
+@@ -3032,7 +3147,13 @@ macro_rules! impl_component_ty_for_tuples {
+                 let mut _offset = 0;
+                 $(
+                     let ty = *_types.next().unwrap_or_else(bad_type_info);
+-                    let $t = $t::linear_lift_from_memory(cx, ty, &bytes[$t::ABI.next_field32_size(&mut _offset)..][..$t::SIZE32])?;
++                    let _field_offset = if _memory64 {
++                        $t::ABI.next_field64_size(&mut _offset)
++                    } else {
++                        $t::ABI.next_field32_size(&mut _offset)
++                    };
++                    let _field_size = if _memory64 { $t::SIZE64 } else { $t::SIZE32 };
++                    let $t = $t::linear_lift_from_memory(cx, ty, &bytes[_field_offset..][.._field_size])?;
+                 )*
+                 Ok(($($t,)*))
+             }
+@@ -3096,13 +3217,14 @@ where
+         ty: InterfaceType,
+         offset: usize,
+     ) -> Result<()> {
+-        debug_assert!(offset % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(offset % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap() == 0);
+         let element = match ty {
+             InterfaceType::FixedLengthList(ty) => cx.types[ty].element,
+             _ => bad_type_info(),
+         };
++        let element_size = cx.canonical_abi_size(&T::ABI);
+         for (i, val) in self.iter().enumerate() {
+-            val.linear_lower_to_memory(cx, element, offset + i * T::SIZE32)?;
++            val.linear_lower_to_memory(cx, element, offset + i * element_size)?;
+         }
+         Ok(())
+     }
+@@ -3129,15 +3251,21 @@ where
+         ty: InterfaceType,
+         bytes: &[u8],
+     ) -> Result<Self> {
+-        debug_assert!((bytes.as_ptr() as usize) % (Self::ALIGN32 as usize) == 0);
++        debug_assert!(
++            (bytes.as_ptr() as usize)
++                % usize::try_from(cx.canonical_abi_align(&Self::ABI)).unwrap()
++                == 0
++        );
+         let element = match ty {
+             InterfaceType::FixedLengthList(ty) => cx.types[ty].element,
+             _ => bad_type_info(),
+         };
+         let mut offset = 0;
++        let element_size = cx.canonical_abi_size(&T::ABI);
+         array_try_from_fn(|_n| {
+-            let res = T::linear_lift_from_memory(cx, element, &bytes[offset..offset + T::SIZE32]);
+-            offset += T::SIZE32;
++            let res =
++                T::linear_lift_from_memory(cx, element, &bytes[offset..offset + element_size]);
++            offset += element_size;
+             res
+         })
+     }
+diff --git a/crates/wasmtime/src/runtime/component/instance.rs b/crates/wasmtime/src/runtime/component/instance.rs
+index 0b252de..9eaebe9 100644
+--- a/crates/wasmtime/src/runtime/component/instance.rs
++++ b/crates/wasmtime/src/runtime/component/instance.rs
+@@ -506,7 +506,7 @@ impl Instance {
+         let instance = self.id.get(store);
+         match instance.component().env_component().options[options].data_model {
+             CanonicalOptionsDataModel::Gc { .. } => None,
+-            CanonicalOptionsDataModel::LinearMemory(o) => instance.runtime_memory_handle(o.memory?),
++            CanonicalOptionsDataModel::LinearMemory(o) => instance.runtime_memory_handle(o.memory()?),
+         }
+     }
+ 
+diff --git a/crates/wasmtime/src/runtime/component/resource_table.rs b/crates/wasmtime/src/runtime/component/resource_table.rs
+index 89560ed..ebaccbe 100644
+--- a/crates/wasmtime/src/runtime/component/resource_table.rs
++++ b/crates/wasmtime/src/runtime/component/resource_table.rs
+@@ -259,6 +259,11 @@ impl<D: DeleteWithTombstone> ResourceTable<D> {
+         self.max_capacity
+     }
+ 
++    /// Returns whether this table has never allocated a backing entry.
++    pub(crate) fn is_pristine(&self) -> bool {
++        self.entries.is_empty()
++    }
++
+     /// Configures the maximum number of entries that may be present within this
+     /// table.
+     ///
+diff --git a/crates/wasmtime/src/runtime/component/values.rs b/crates/wasmtime/src/runtime/component/values.rs
+index 0eff5c5..5f97f58 100644
+--- a/crates/wasmtime/src/runtime/component/values.rs
++++ b/crates/wasmtime/src/runtime/component/values.rs
+@@ -265,11 +265,11 @@ impl Val {
+                 Val::Resource(ResourceAny::linear_lift_from_memory(cx, ty, bytes)?)
+             }
+             InterfaceType::List(i) => {
+-                let (ptr, len) = load_flat_pointer_pair(bytes);
++                let (ptr, len) = load_flat_pointer_pair(cx, bytes)?;
+                 load_list(cx, i, ptr, len)?
+             }
+             InterfaceType::Map(i) => {
+-                let (ptr, len) = load_flat_pointer_pair(bytes);
++                let (ptr, len) = load_flat_pointer_pair(cx, bytes)?;
+                 load_map(cx, i, ptr, len)?
+             }
+ 
+@@ -280,12 +280,11 @@ impl Val {
+                 let fields = fields.map(|field| -> Result<(String, Val)> {
+                     cx.consume_fuel(field.name.len())?;
+                     let abi = cx.types.canonical_abi(&field.ty);
+-                    let offset = abi.next_field32(&mut offset);
+-                    let offset = usize::try_from(offset).unwrap();
+-                    let size = usize::try_from(abi.size32).unwrap();
++                    let field_offset = cx.canonical_abi_next_field(abi, &mut offset);
++                    let size = cx.canonical_abi_size(abi);
+                     Ok((
+                         field.name.to_string(),
+-                        Val::load(cx, field.ty, &bytes[offset..][..size])?,
++                        Val::load(cx, field.ty, &bytes[field_offset..][..size])?,
+                     ))
+                 });
+                 Val::Record(fields.try_collect::<TryVec<_>, Error>()?.into())
+@@ -296,10 +295,9 @@ impl Val {
+                 let mut offset = 0;
+                 let vals = types.map(|ty| {
+                     let abi = cx.types.canonical_abi(&ty);
+-                    let offset = abi.next_field32(&mut offset);
+-                    let offset = usize::try_from(offset).unwrap();
+-                    let size = usize::try_from(abi.size32).unwrap();
+-                    Val::load(cx, ty, &bytes[offset..][..size])
++                    let field_offset = cx.canonical_abi_next_field(abi, &mut offset);
++                    let size = cx.canonical_abi_size(abi);
++                    Val::load(cx, ty, &bytes[field_offset..][..size])
+                 });
+                 Val::Tuple(vals.try_collect::<TryVec<_>, Error>()?.into())
+             }
+@@ -373,7 +371,7 @@ impl Val {
+             InterfaceType::FixedLengthList(i) => {
+                 let element_type = cx.types[i].element;
+                 let abi = cx.types.canonical_abi(&element_type);
+-                let element_size = usize::try_from(abi.size32)?;
++                let element_size = cx.canonical_abi_size(abi);
+                 let number_elements = usize::try_from(cx.types[i].size)?;
+ 
+                 match number_elements.checked_mul(element_size) {
+@@ -568,7 +566,8 @@ impl Val {
+         ty: InterfaceType,
+         offset: usize,
+     ) -> Result<()> {
+-        debug_assert!(offset % usize::try_from(cx.types.canonical_abi(&ty).align32)? == 0);
++        let abi = cx.types.canonical_abi(&ty).clone();
++        debug_assert!(offset % usize::try_from(cx.canonical_abi_align(&abi))? == 0);
+ 
+         match (ty, self) {
+             (InterfaceType::Bool, Val::Bool(value)) => value.linear_lower_to_memory(cx, ty, offset),
+@@ -612,19 +611,13 @@ impl Val {
+             (InterfaceType::List(ty), Val::List(values)) => {
+                 let ty = &cx.types[ty];
+                 let (ptr, len) = lower_list(cx, ty.element, values)?;
+-                // FIXME(#4311): needs memory64 handling
+-                *cx.get(offset + 0) = u32::try_from(ptr).unwrap().to_le_bytes();
+-                *cx.get(offset + 4) = u32::try_from(len).unwrap().to_le_bytes();
+-                Ok(())
++                store_pointer_pair(cx, offset, ptr, len)
+             }
+             (InterfaceType::List(_), _) => unexpected(ty, self),
+             (InterfaceType::Map(ty_idx), Val::Map(values)) => {
+                 let map_ty = &cx.types[ty_idx];
+                 let (ptr, len) = lower_map(cx, map_ty, values)?;
+-                // FIXME(#4311): needs memory64 handling
+-                *cx.get(offset + 0) = u32::try_from(ptr).unwrap().to_le_bytes();
+-                *cx.get(offset + 4) = u32::try_from(len).unwrap().to_le_bytes();
+-                Ok(())
++                store_pointer_pair(cx, offset, ptr, len)
+             }
+             (InterfaceType::Map(_), _) => unexpected(ty, self),
+             (InterfaceType::Record(ty), Val::Record(values)) => {
+@@ -637,13 +630,9 @@ impl Val {
+                     if **name != *field.name {
+                         bail!("expected field `{}`, got `{name}`", field.name);
+                     }
+-                    value.store(
+-                        cx,
+-                        field.ty,
+-                        cx.types
+-                            .canonical_abi(&field.ty)
+-                            .next_field32_size(&mut offset),
+-                    )?;
++                    let abi = cx.types.canonical_abi(&field.ty).clone();
++                    let field_offset = cx.canonical_abi_next_field(&abi, &mut offset);
++                    value.store(cx, field.ty, field_offset)?;
+                 }
+                 Ok(())
+             }
+@@ -655,11 +644,9 @@ impl Val {
+                 }
+                 let mut offset = offset;
+                 for (value, ty) in values.iter().zip(ty.types.iter()) {
+-                    value.store(
+-                        cx,
+-                        *ty,
+-                        cx.types.canonical_abi(ty).next_field32_size(&mut offset),
+-                    )?;
++                    let abi = cx.types.canonical_abi(ty).clone();
++                    let field_offset = cx.canonical_abi_next_field(&abi, &mut offset);
++                    value.store(cx, *ty, field_offset)?;
+                 }
+                 Ok(())
+             }
+@@ -725,7 +712,8 @@ impl Val {
+                 if ty.size as usize != values.len() {
+                     bail!("expected {} types, got {}", ty.size, values.len());
+                 }
+-                let elemsize = cx.types.canonical_abi(&ty.element).size32 as usize;
++                let abi = cx.types.canonical_abi(&ty.element).clone();
++                let elemsize = cx.canonical_abi_size(&abi);
+                 for (n, value) in values.iter().enumerate() {
+                     value.store(cx, ty.element, offset + elemsize * n)?;
+                 }
+@@ -991,7 +979,12 @@ impl GenericVariant<'_> {
+         }
+ 
+         if let Some((value, ty)) = self.payload {
+-            let offset = offset + usize::try_from(self.info.payload_offset32).unwrap();
++            let payload_offset = if cx.memory64() {
++                self.info.payload_offset64
++            } else {
++                self.info.payload_offset32
++            };
++            let offset = offset + usize::try_from(payload_offset).unwrap();
+             value.store(cx, ty, offset)?;
+         }
+ 
+@@ -1003,23 +996,52 @@ fn lift_flat_pointer_pair(
+     cx: &mut LiftContext<'_>,
+     src: &mut Iter<'_, ValRaw>,
+ ) -> Result<(usize, usize)> {
+-    // FIXME(#4311): needs memory64 treatment
+-    let ptr = u32::linear_lift_from_flat(cx, InterfaceType::U32, next(src))? as usize;
+-    let len = u32::linear_lift_from_flat(cx, InterfaceType::U32, next(src))? as usize;
++    let (ptr, len) = if cx.memory64() {
++        (next(src).get_u64(), next(src).get_u64())
++    } else {
++        (
++            u64::from(next(src).get_u32()),
++            u64::from(next(src).get_u32()),
++        )
++    };
++    let ptr = usize::try_from(ptr)?;
++    let len = usize::try_from(len)?;
+     Ok((ptr, len))
+ }
+ 
+-fn load_flat_pointer_pair(bytes: &[u8]) -> (usize, usize) {
+-    let ptr = u32::from_le_bytes(*bytes[..4].as_array().unwrap()) as usize;
+-    let len = u32::from_le_bytes(*bytes[4..].as_array().unwrap()) as usize;
+-    (ptr, len)
++fn load_flat_pointer_pair(cx: &LiftContext<'_>, bytes: &[u8]) -> Result<(usize, usize)> {
++    if cx.memory64() {
++        let ptr = u64::from_le_bytes(*bytes[..8].as_array().unwrap());
++        let len = u64::from_le_bytes(*bytes[8..16].as_array().unwrap());
++        Ok((usize::try_from(ptr)?, usize::try_from(len)?))
++    } else {
++        let ptr = u32::from_le_bytes(*bytes[..4].as_array().unwrap());
++        let len = u32::from_le_bytes(*bytes[4..8].as_array().unwrap());
++        Ok((usize::try_from(ptr)?, usize::try_from(len)?))
++    }
++}
++
++fn store_pointer_pair<T>(
++    cx: &mut LowerContext<'_, T>,
++    offset: usize,
++    ptr: usize,
++    len: usize,
++) -> Result<()> {
++    if cx.memory64() {
++        *cx.get(offset) = u64::try_from(ptr)?.to_le_bytes();
++        *cx.get(offset + 8) = u64::try_from(len)?.to_le_bytes();
++    } else {
++        *cx.get(offset) = u32::try_from(ptr)?.to_le_bytes();
++        *cx.get(offset + 4) = u32::try_from(len)?.to_le_bytes();
++    }
++    Ok(())
+ }
+ 
+ fn load_list(cx: &mut LiftContext<'_>, ty: TypeListIndex, ptr: usize, len: usize) -> Result<Val> {
+     let elem = cx.types[ty].element;
+-    let abi = cx.types.canonical_abi(&elem);
+-    let element_size = usize::try_from(abi.size32).unwrap();
+-    let element_alignment = abi.align32;
++    let abi = cx.types.canonical_abi(&elem).clone();
++    let element_size = cx.canonical_abi_size(&abi);
++    let element_alignment = cx.canonical_abi_align(&abi);
+ 
+     match len
+         .checked_mul(element_size)
+@@ -1048,13 +1070,18 @@ fn load_map(cx: &mut LiftContext<'_>, ty: TypeMapIndex, ptr: usize, len: usize)
+     let key_ty = map_ty.key;
+     let value_ty = map_ty.value;
+ 
+-    let key_abi = cx.types.canonical_abi(&key_ty);
+-    let value_abi = cx.types.canonical_abi(&value_ty);
+-    let key_size = usize::try_from(key_abi.size32).unwrap();
+-    let value_size = usize::try_from(value_abi.size32).unwrap();
+-    let value_offset = usize::try_from(map_ty.value_offset32).unwrap();
+-    let tuple_alignment = map_ty.entry_abi.align32;
+-    let tuple_size = usize::try_from(map_ty.entry_abi.size32).unwrap();
++    let key_abi = cx.types.canonical_abi(&key_ty).clone();
++    let value_abi = cx.types.canonical_abi(&value_ty).clone();
++    let key_size = cx.canonical_abi_size(&key_abi);
++    let value_size = cx.canonical_abi_size(&value_abi);
++    let value_offset = usize::try_from(if cx.memory64() {
++        map_ty.value_offset64
++    } else {
++        map_ty.value_offset32
++    })
++    .unwrap();
++    let tuple_alignment = cx.canonical_abi_align(&map_ty.entry_abi);
++    let tuple_size = cx.canonical_abi_size(&map_ty.entry_abi);
+ 
+     // Bounds check
+     match len
+@@ -1112,9 +1139,14 @@ fn load_variant(
+     let value = match case_ty {
+         Some(case_ty) => {
+             cx.consume_fuel(size_of::<Val>())?;
+-            let payload_offset = usize::try_from(info.payload_offset32).unwrap();
++            let payload_offset = usize::try_from(if cx.memory64() {
++                info.payload_offset64
++            } else {
++                info.payload_offset32
++            })
++            .unwrap();
+             let case_abi = cx.types.canonical_abi(&case_ty);
+-            let case_size = usize::try_from(case_abi.size32).unwrap();
++            let case_size = cx.canonical_abi_size(case_abi);
+             Some(Box::new(Val::load(
+                 cx,
+                 case_ty,
+@@ -1159,9 +1191,9 @@ fn lower_list<T>(
+     element_type: InterfaceType,
+     items: &[Val],
+ ) -> Result<(usize, usize)> {
+-    let abi = cx.types.canonical_abi(&element_type);
+-    let elt_size = usize::try_from(abi.size32)?;
+-    let elt_align = abi.align32;
++    let abi = cx.types.canonical_abi(&element_type).clone();
++    let elt_size = cx.canonical_abi_size(&abi);
++    let elt_align = cx.canonical_abi_align(&abi);
+     let size = items
+         .len()
+         .checked_mul(elt_size)
+@@ -1183,9 +1215,14 @@ fn lower_map<T>(
+ ) -> Result<(usize, usize)> {
+     let key_type = map_ty.key;
+     let value_type = map_ty.value;
+-    let value_offset = usize::try_from(map_ty.value_offset32).unwrap();
+-    let tuple_align = map_ty.entry_abi.align32;
+-    let tuple_size = usize::try_from(map_ty.entry_abi.size32).unwrap();
++    let value_offset = usize::try_from(if cx.memory64() {
++        map_ty.value_offset64
++    } else {
++        map_ty.value_offset32
++    })
++    .unwrap();
++    let tuple_align = cx.canonical_abi_align(&map_ty.entry_abi);
++    let tuple_size = cx.canonical_abi_size(&map_ty.entry_abi);
+ 
+     let size = pairs
+         .len()
+diff --git a/crates/wasmtime/src/runtime/vm/component/libcalls.rs b/crates/wasmtime/src/runtime/vm/component/libcalls.rs
+index 46c4fae..ac0e5f5 100644
+--- a/crates/wasmtime/src/runtime/vm/component/libcalls.rs
++++ b/crates/wasmtime/src/runtime/vm/component/libcalls.rs
+@@ -807,9 +807,14 @@ fn waitable_set_wait(
+     _caller: u32,
+     options: u32,
+     set: u32,
+-    payload: u32,
++    payload: u64,
+ ) -> Result<u32> {
+-    instance.waitable_set_wait(store, OptionsIndex::from_u32(options), set, payload)
++    instance.waitable_set_wait(
++        store,
++        OptionsIndex::from_u32(options),
++        set,
++        usize::try_from(payload)?,
++    )
+ }
+ 
+ #[cfg(feature = "component-model-async")]
+@@ -819,9 +824,14 @@ fn waitable_set_poll(
+     _caller: u32,
+     options: u32,
+     set: u32,
+-    payload: u32,
++    payload: u64,
+ ) -> Result<u32> {
+-    instance.waitable_set_poll(store, OptionsIndex::from_u32(options), set, payload)
++    instance.waitable_set_poll(
++        store,
++        OptionsIndex::from_u32(options),
++        set,
++        usize::try_from(payload)?,
++    )
+ }
+ 
+ #[cfg(feature = "component-model-async")]
+@@ -1022,7 +1032,7 @@ fn future_write(
+     ty: u32,
+     options: u32,
+     future: u32,
+-    address: u32,
++    address: u64,
+ ) -> Result<u32> {
+     store.component_async_store().future_write(
+         instance,
+@@ -1030,7 +1040,7 @@ fn future_write(
+         TypeFutureTableIndex::from_u32(ty),
+         OptionsIndex::from_u32(options),
+         future,
+-        address,
++        usize::try_from(address)?,
+     )
+ }
+ 
+@@ -1042,7 +1052,7 @@ fn future_read(
+     ty: u32,
+     options: u32,
+     future: u32,
+-    address: u32,
++    address: u64,
+ ) -> Result<u32> {
+     store.component_async_store().future_read(
+         instance,
+@@ -1050,7 +1060,7 @@ fn future_read(
+         TypeFutureTableIndex::from_u32(ty),
+         OptionsIndex::from_u32(options),
+         future,
+-        address,
++        usize::try_from(address)?,
+     )
+ }
+ 
+@@ -1126,6 +1136,25 @@ fn stream_new(
+     instance.stream_new(store, TypeStreamTableIndex::from_u32(ty))
+ }
+ 
++/// Stable host-ABI representation for a direct stream result.
++///
++/// `u64::MAX` is a legitimate memory64 "blocked" result, so unwinding uses
++/// `u64::MAX - 1`. No valid packed stream result can have that value: ordinary
++/// results are 32-bit and use only tags 0, 1, or 2 in their low nibble.
++#[cfg(feature = "component-model-async")]
++struct StreamStatus(u64);
++
++#[cfg(feature = "component-model-async")]
++unsafe impl HostResultHasUnwindSentinel for StreamStatus {
++    type Abi = u64;
++    const SENTINEL: u64 = u64::MAX - 1;
++
++    fn into_abi(self) -> Self::Abi {
++        assert_ne!(self.0, Self::SENTINEL);
++        self.0
++    }
++}
++
+ #[cfg(feature = "component-model-async")]
+ fn stream_write(
+     store: &mut dyn VMStore,
+@@ -1134,18 +1163,22 @@ fn stream_write(
+     ty: u32,
+     options: u32,
+     stream: u32,
+-    address: u32,
+-    count: u32,
+-) -> Result<u32> {
+-    store.component_async_store().stream_write(
+-        instance,
+-        RuntimeComponentInstanceIndex::from_u32(caller_instance),
+-        TypeStreamTableIndex::from_u32(ty),
+-        OptionsIndex::from_u32(options),
+-        stream,
+-        address,
+-        count,
+-    )
++    address: u64,
++    count: u64,
++) -> Result<StreamStatus> {
++    let count = u32::try_from(count).map_err(|_| wasmtime_environ::Trap::StreamOpTooBig)?;
++    store
++        .component_async_store()
++        .stream_write(
++            instance,
++            RuntimeComponentInstanceIndex::from_u32(caller_instance),
++            TypeStreamTableIndex::from_u32(ty),
++            OptionsIndex::from_u32(options),
++            stream,
++            usize::try_from(address)?,
++            count,
++        )
++        .map(StreamStatus)
+ }
+ 
+ #[cfg(feature = "component-model-async")]
+@@ -1156,18 +1189,22 @@ fn stream_read(
+     ty: u32,
+     options: u32,
+     stream: u32,
+-    address: u32,
+-    count: u32,
+-) -> Result<u32> {
+-    store.component_async_store().stream_read(
+-        instance,
+-        RuntimeComponentInstanceIndex::from_u32(caller_instance),
+-        TypeStreamTableIndex::from_u32(ty),
+-        OptionsIndex::from_u32(options),
+-        stream,
+-        address,
+-        count,
+-    )
++    address: u64,
++    count: u64,
++) -> Result<StreamStatus> {
++    let count = u32::try_from(count).map_err(|_| wasmtime_environ::Trap::StreamOpTooBig)?;
++    store
++        .component_async_store()
++        .stream_read(
++            instance,
++            RuntimeComponentInstanceIndex::from_u32(caller_instance),
++            TypeStreamTableIndex::from_u32(ty),
++            OptionsIndex::from_u32(options),
++            stream,
++            usize::try_from(address)?,
++            count,
++        )
++        .map(StreamStatus)
+ }
+ 
+ #[cfg(feature = "component-model-async")]
+@@ -1242,20 +1279,24 @@ fn flat_stream_write(
+     payload_size: u32,
+     payload_align: u32,
+     stream: u32,
+-    address: u32,
+-    count: u32,
+-) -> Result<u32> {
+-    store.component_async_store().flat_stream_write(
+-        instance,
+-        RuntimeComponentInstanceIndex::from_u32(caller_instance),
+-        TypeStreamTableIndex::from_u32(ty),
+-        OptionsIndex::from_u32(options),
+-        payload_size,
+-        payload_align,
+-        stream,
+-        address,
+-        count,
+-    )
++    address: u64,
++    count: u64,
++) -> Result<StreamStatus> {
++    let count = u32::try_from(count).map_err(|_| wasmtime_environ::Trap::StreamOpTooBig)?;
++    store
++        .component_async_store()
++        .flat_stream_write(
++            instance,
++            RuntimeComponentInstanceIndex::from_u32(caller_instance),
++            TypeStreamTableIndex::from_u32(ty),
++            OptionsIndex::from_u32(options),
++            payload_size,
++            payload_align,
++            stream,
++            usize::try_from(address)?,
++            count,
++        )
++        .map(StreamStatus)
+ }
+ 
+ #[cfg(feature = "component-model-async")]
+@@ -1268,20 +1309,24 @@ fn flat_stream_read(
+     payload_size: u32,
+     payload_align: u32,
+     stream: u32,
+-    address: u32,
+-    count: u32,
+-) -> Result<u32> {
+-    store.component_async_store().flat_stream_read(
+-        instance,
+-        RuntimeComponentInstanceIndex::from_u32(caller_instance),
+-        TypeStreamTableIndex::from_u32(ty),
+-        OptionsIndex::from_u32(options),
+-        payload_size,
+-        payload_align,
+-        stream,
+-        address,
+-        count,
+-    )
++    address: u64,
++    count: u64,
++) -> Result<StreamStatus> {
++    let count = u32::try_from(count).map_err(|_| wasmtime_environ::Trap::StreamOpTooBig)?;
++    store
++        .component_async_store()
++        .flat_stream_read(
++            instance,
++            RuntimeComponentInstanceIndex::from_u32(caller_instance),
++            TypeStreamTableIndex::from_u32(ty),
++            OptionsIndex::from_u32(options),
++            payload_size,
++            payload_align,
++            stream,
++            usize::try_from(address)?,
++            count,
++        )
++        .map(StreamStatus)
+ }
+ 
+ #[cfg(feature = "component-model-async")]
+@@ -1291,15 +1336,15 @@ fn error_context_new(
+     _caller_instance: u32,
+     ty: u32,
+     options: u32,
+-    debug_msg_address: u32,
+-    debug_msg_len: u32,
++    debug_msg_address: u64,
++    debug_msg_len: u64,
+ ) -> Result<u32> {
+     instance.error_context_new(
+         &mut **store,
+         TypeComponentLocalErrorContextTableIndex::from_u32(ty),
+         OptionsIndex::from_u32(options),
+-        debug_msg_address,
+-        debug_msg_len,
++        usize::try_from(debug_msg_address)?,
++        usize::try_from(debug_msg_len)?,
+     )
+ }
+ 
+@@ -1311,14 +1356,14 @@ fn error_context_debug_message(
+     ty: u32,
+     options: u32,
+     err_ctx_handle: u32,
+-    debug_msg_address: u32,
++    debug_msg_address: u64,
+ ) -> Result<()> {
+     store.component_async_store().error_context_debug_message(
+         instance,
+         TypeComponentLocalErrorContextTableIndex::from_u32(ty),
+         OptionsIndex::from_u32(options),
+         err_ctx_handle,
+-        debug_msg_address,
++        usize::try_from(debug_msg_address)?,
+     )
+ }
+ 
+@@ -1348,17 +1393,19 @@ fn thread_new_indirect(
+     instance: Instance,
+     caller: u32,
+     func_ty_id: u32,
++    context64: u32,
+     func_table_idx: u32,
+     func_idx: u32,
+-    context: u32,
++    context: u64,
+ ) -> Result<u32> {
+     store.component_async_store().thread_new_indirect(
+         instance,
+         RuntimeComponentInstanceIndex::from_u32(caller),
+         wasmtime_environ::ModuleInternedTypeIndex::from_u32(func_ty_id),
++        context64 != 0,
+         RuntimeTableIndex::from_u32(func_table_idx),
+         func_idx,
+-        context as i32,
++        context,
+     )
+ }
+ 
+diff --git a/crates/wasmtime/src/runtime/vm/vmcontext.rs b/crates/wasmtime/src/runtime/vm/vmcontext.rs
+index d14c3be..2d434fb 100644
+--- a/crates/wasmtime/src/runtime/vm/vmcontext.rs
++++ b/crates/wasmtime/src/runtime/vm/vmcontext.rs
+@@ -1033,7 +1033,7 @@ impl VMStoreContext {
+     }
+ 
+     #[cfg(feature = "component-model-async")]
+-    pub(crate) fn component_context_mut(&mut self) -> &mut [u32; NUM_COMPONENT_CONTEXT_SLOTS] {
++    pub(crate) fn component_context_mut(&mut self) -> &mut [u64; NUM_COMPONENT_CONTEXT_SLOTS] {
+         self.component_context.get_mut()
+     }
+ }

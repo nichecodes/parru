@@ -1,0 +1,79 @@
+/// Official non-POSIX WASI 0.3.3 clock primitives permitted across the Parru
+/// Host <-> Privileged L4-OS boundary.
+///
+/// NOTE: In WASI 0.3, Preview 2's `wall-clock` was renamed to `system-clock`,
+/// and `monotonic-clock` wait operations (`wait-until`, `wait-for`) use native
+/// Component Model 0.3 `async func` rather than `wasi:io/poll`.
+package wasi:clocks@0.3.3;
+
+/// Common time types shared across `wasi:clocks`.
+@since(version = 0.3.0)
+interface types {
+  /// A duration of time, in nanoseconds.
+  @since(version = 0.3.0)
+  type duration = u64;
+}
+
+/// WASI Monotonic Clock for measuring elapsed time and cooperative async sleeps.
+///
+/// Successive reads produce non-decreasing nanosecond marks relative to an
+/// unspecified initial epoch.
+@since(version = 0.3.0)
+interface monotonic-clock {
+  use types.{duration};
+
+  /// Nanoseconds since an unspecified monotonic origin.
+  @since(version = 0.3.0)
+  type mark = u64;
+
+  /// Read the current monotonic clock value.
+  @since(version = 0.3.0)
+  now: func() -> mark;
+
+  /// Query the resolution of a single monotonic clock tick.
+  @since(version = 0.3.0)
+  get-resolution: func() -> duration;
+
+  /// Cooperatively suspend the current async task until `when` is reached.
+  @since(version = 0.3.0)
+  wait-until: async func(when: mark);
+
+  /// Cooperatively suspend the current async task for `how-long` nanoseconds.
+  @since(version = 0.3.0)
+  wait-for: async func(how-long: duration);
+}
+
+/// WASI System Clock for human-facing wall-clock timestamps.
+///
+/// This is the WASI 0.3 successor to Preview 2's `wall-clock` interface.
+/// Not monotonic; suitable for timestamps and metadata, not elapsed intervals.
+@since(version = 0.3.0)
+interface system-clock {
+  use types.{duration};
+
+  /// Exact point in time relative to 1970-01-01T00:00:00Z (Unix epoch).
+  /// `nanoseconds` is always strictly less than 1_000_000_000.
+  @since(version = 0.3.0)
+  record instant {
+    seconds: s64,
+    nanoseconds: u32,
+  }
+
+  /// Read the current system wall-clock instant.
+  @since(version = 0.3.0)
+  now: func() -> instant;
+
+  /// Query the smallest distinguishable duration on the system clock.
+  @since(version = 0.3.0)
+  get-resolution: func() -> duration;
+}
+
+@since(version = 0.3.0)
+world imports {
+  @since(version = 0.3.0)
+  import types;
+  @since(version = 0.3.0)
+  import monotonic-clock;
+  @since(version = 0.3.0)
+  import system-clock;
+}

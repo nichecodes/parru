@@ -1,0 +1,89 @@
+[package]
+name = "parru-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "parru"
+path = "src/main.rs"
+
+[[bin]]
+name = "parrud"
+path = "src/bin/parrud.rs"
+
+[features]
+# Test-only HTTP fixtures for builders without access to TCP loopback.
+local-ipc-fixtures = []
+
+[dependencies]
+parru-l4os = { path = "../parru-l4os" }
+parru-os = { path = "../parru-os" }
+parru-vm-alloc = { path = "../parru-vm-alloc" }
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
+base64 = "=0.23.1"
+blake3 = { workspace = true }
+bytes = "=1.12.2"
+dashmap = "=6.2.1"
+diffutils = { git = "https://github.com/uutils/diffutils.git", rev = "6671f1b6fcd04b804340b5d8429b3076d1712dd6" }
+duckdb = { workspace = true }
+file-lease = { workspace = true }
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+globset = "=0.4.22"
+h2 = "=0.4.21"
+h3 = "=0.0.9"
+h3-quinn = "=0.0.12"
+http = "=1.6.0"
+memchr = "=2.8.3"
+quinn = { version = "=0.11.12", default-features = false, features = ["rustls-aws-lc-rs", "runtime-tokio", "futures-io"] }
+quinn-proto = { version = "=0.11.19", default-features = false, features = ["rustls-aws-lc-rs"] }
+rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs", "zeroize"] }
+regex = "=1.13.2"
+rustix = { workspace = true, features = ["fs", "process"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = "=0.8.5"
+rustls-pki-types = "=1.16.0"
+rustls-webpki = { version = "=0.103.17", default-features = false, features = ["aws-lc-rs", "std"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio-util = { version = "=0.7.20", default-features = false, features = ["rt"] }
+secretspec = { workspace = true }
+secretspec-ipc = { workspace = true }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = "=3.27.0"
+time = { version = "=0.3.55", default-features = false, features = ["std"] }
+tokio = { version = "=1.54.1", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+toml = { workspace = true }
+uuid = { workspace = true }
+uv-cache = { workspace = true }
+uv-distribution-filename = { workspace = true }
+uv-normalize = { workspace = true }
+uv-pep440 = { workspace = true }
+uv-pep508 = { workspace = true }
+uv-platform-tags = { workspace = true }
+uv-pypi-types = { workspace = true }
+uv-python-interpreter = { workspace = true }
+wasmtime = { workspace = true, features = [
+    "async",
+    "cache",
+    "component-model",
+    "component-model-async",
+    "component-model-bytes",
+    "cranelift",
+    "parallel-compilation",
+    "reexport-wasmparser",
+    "runtime",
+    "std",
+] }
+wasmtime-wasi = { workspace = true, features = ["p3"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+x509-parser = { version = "=0.18.1", default-features = false }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+object = { version = "=0.41.1", default-features = false, features = ["elf", "read_core", "std"] }
+secretspec-derive = { workspace = true }
+tokio = { version = "=1.54.1", features = ["test-util"] }
+wat = "=1.264.0"

@@ -1,0 +1,33 @@
+--- a/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs
++++ b/crates/wasmtime/src/runtime/component/concurrent/futures_and_streams.rs
+@@ -3073,7 +3073,13 @@
+             cancel: false,
+             cancel_waker: None,
+         };
+-        self.0.host_reader_insert(read)
++        match self.0.host_reader_insert(read) {
++            Ok(reader) => Ok(reader),
++            Err(err) => {
++                self.0.concurrent_state_mut()?.delete_transmit(id)?;
++                Err(err)
++            }
++        }
+     }
+ 
+     pub(super) fn set_consumer<C: StreamConsumer<T>>(
+@@ -4770,7 +4776,14 @@
+         let (instance, counter) = self.id().get_mut_and_handle_counter(store);
+         let local_idx = instance
+             .error_context_table_insertion(ty, counter)
+-            .error_context(table_id.rep())?;
++            .error_context(table_id.rep());
++        let local_idx = match local_idx {
++            Ok(index) => index,
++            Err(err) => {
++                store.release_error(table_id.rep())?;
++                return Err(err);
++            }
++        };
+ 
+         Ok(local_idx)
+     }

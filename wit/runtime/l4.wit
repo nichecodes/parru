@@ -1,0 +1,512 @@
+/// Parru Two-Compartment L4 Capability IPC & Top-Level WIT Worlds (`WASM64 ONLY`).
+///
+/// Architectural boundary enforced by this package:
+/// 1. **Host <-> Runtime (`kernel-world`)**:
+///    - Allowed WASI 0.3.3 imports (strictly non-POSIX):
+///      * `wasi:clocks/{types, monotonic-clock, system-clock}@0.3.3`
+///        (`system-clock` is the WASI 0.3 successor to Preview 2's `wall-clock`)
+///      * `wasi:random/{random, insecure, insecure-seed}@0.3.3`
+///      * Native WASI 0.3.3 / Component Model 0.3 cooperative threading & async
+///        primitives (`async func`, `stream<T>`, `future<T>`, canonical thread
+///        built-ins — no POSIX `pthread` kernel semantics)
+///    - Allowed custom Host interfaces:
+///      * `parru:patchfs/channel@0.3.0` (DuckDB 2.0.1+ + fjall byte-span patch-FS)
+///      * `parru:secrets/vault@0.3.0` (`secretspec 0.22` opaque handles + host injection)
+///      * `parru:bundles/loader@0.3.0` (SHA-256 content-addressed Wasm64 library bundles)
+///      * `parru:runtime/io@0.3.0` (bounded stdout/stderr/events -> `RedactionStream`)
+///    - **STRICTLY FORBIDDEN (rejected fail-closed by the strict verifier)**:
+///      * `wasi:filesystem/*` (no POSIX filesystem / preopens / descriptors)
+///      * `wasi:cli/*` (no POSIX TTY / stdio / argv / env / exit command world)
+///      * `wasi:sockets/*` (no raw sockets / ambient networking)
+///      * Any WASI Preview 1 or Preview 2 imports, compatibility adapters, or
+///        `memory32` core modules.
+/// 2. **Privileged L4-OS <-> User-Space (`user-world` via `parru:l4/os@0.3.0`)**:
+///    - The Privileged Rust 1.102+ L4-like OS component (`l4-os-component`) is the
+///      sole holder of Host WIT capabilities.
+///    - `interface os` is deliberately self-contained (zero `use` imports from Host
+///      capability interfaces) so `user-world` has **exactly one import**
+///      (`parru:l4/os@0.3.0`) and **zero transitive Host/WASI authority**.
+///    - Cycle-free Component Model composition (`wac`):
+///      `l4-os-component` (exports `os`) -> `user-world` (imports `os`, exports
+///      `parru:repl/session@0.3.0`) => composed guest satisfying `kernel-world`.
+package parru:l4@0.3.0;
+
+/// Minimal, self-contained L4 capability IPC interface exported by the Privileged
+/// Rust 1.102+ L4-OS component to the User-Space CPython 3.15 + dynamic library
+/// compartment.
+///
+/// Covers four capability domains:
+/// 1. Deterministic `std::alloc::Allocator` memory arenas & quota accounting
+/// 2. Cooperative task yield / park / wake / interrupt bridged to WASI 0.3.3 coop threads
+/// 3. Typed non-POSIX patch-FS, redacted output stream, and secret-egress handles
+/// 4. Dynamic `dlopen`-style content-addressed Wasm64 bundle resolution
+interface os {
+  /// Capability-scoped arena identifier managed by the L4-OS `std::alloc::Allocator`.
+  type arena-id = u32;
+
+  /// Cooperative task identifier scheduled by the L4-OS over WASI 0.3.3 coop threads.
+  type task-id = u64;
+
+  /// Normalized relative path whose components are arbitrary non-NUL bytes
+  /// separated by `/` with zero parent (`..`) escape above the channel root.
+  type byte-path = list<u8>;
+
+  /// 32-byte BLAKE3 change identifier from the backing DuckDB patch graph.
+  type change-id = list<u8>;
+
+  /// Lowercase 64-character hex SHA-256 digest of a content-addressed Wasm64 bundle.
+  type sha256-hex = string;
+
+  /// Memory partitioning class for deterministic L4-OS arena quotas.
+  enum arena-purpose {
+    /// Freestanding CPython 3.15 object/pymalloc heap arena.
+    cpython-heap,
+    /// Shared user-space linear memory arena for NumPy/SciPy/Polars/SQLite buffers.
+    native-bundle,
+    /// Bounded IPC transfer ring between user-space and L4-OS.
+    ipc-ring,
+    /// Short-lived per-cell scratch arena reclaimable on cell completion or reset.
+    scratch,
+  }
+
+  /// Accounting snapshot for a single L4-OS allocator arena.
+  record arena-quota {
+    arena: arena-id,
+    purpose: arena-purpose,
+    allocated-bytes: u64,
+    limit-bytes: u64,
+    peak-bytes: u64,
+    live-allocations: u64,
+  }
+
+  /// Reason a cooperatively parked user-space task resumed execution.
+  enum wake-reason {
+    /// Explicitly woken by `wake(task)` from another cooperative task or I/O readiness.
+    woken,
+    /// Specified monotonic timeout elapsed via `wasi:clocks/monotonic-clock@0.3.3`.
+    timed-out,
+    /// Non-destructive cancellation (`Ctrl+C` / epoch interrupt) signalled for active cell.
+    interrupted,
+  }
+
+  /// Access capability for an L4-mediated patch-FS byte-stream handle.
+  enum access-mode {
+    read-only,
+    read-write,
+  }
+
+  /// Non-POSIX node taxonomy (uniform byte stream or directory only).
+  enum node-kind {
+    byte-stream,
+    directory,
+  }
+
+  /// Metadata for a patch-FS node returned across L4 IPC.
+  record fs-stat {
+    kind: node-kind,
+    byte-length: u64,
+    latest-change: change-id,
+    modified-unix-nanos: s64,
+    has-conflicts: bool,
+  }
+
+  /// Directory entry returned across L4 IPC.
+  record fs-entry {
+    name: byte-path,
+    path: byte-path,
+    stat: fs-stat,
+  }
+
+  /// Exact byte-span splice operation on a uniform byte stream (no line/binary split).
+  record fs-splice-op {
+    offset: u64,
+    delete-len: u64,
+    insert-bytes: list<u8>,
+  }
+
+  /// Atomic patch-mutation receipt returned across L4 IPC.
+  record fs-patch-receipt {
+    change: change-id,
+    new-byte-length: u64,
+    bytes-inserted: u64,
+    bytes-deleted: u64,
+  }
+
+  /// Structured conflict summary forwarded from DuckDB without inline text markers.
+  record fs-conflict-summary {
+    conflict-id: u64,
+    path: byte-path,
+    byte-offset: u64,
+    side-count: u32,
+  }
+
+  /// Logical output stream kind mediated to Host `secretspec 0.22` `RedactionStream`.
+  enum output-kind {
+    stdout,
+    stderr,
+  }
+
+  /// MIME-typed display payload for host terminal IPython / FastMCP.
+  record display-item {
+    mime-type: string,
+    data: list<u8>,
+  }
+
+  /// Relocated symbol in the shared user-space Wasm64 indirect function table.
+  record bundle-symbol {
+    name: string,
+    table-index: u64,
+    signature-hash: u64,
+  }
+
+  /// Verified mapping descriptor for a dynamically loaded Wasm64 library bundle.
+  record bundle-mapping {
+    name: string,
+    version: string,
+    sha256: sha256-hex,
+    base-memory-offset: u64,
+    mapped-bytes: u64,
+    table-base: u64,
+    init-symbol: option<string>,
+    exports-python-module: option<string>,
+    symbols: list<bundle-symbol>,
+  }
+
+  /// Non-sensitive secret capability metadata forwarded from Host `secretspec 0.22`.
+  record secret-info {
+    name: string,
+    profile: string,
+    allow-egress-injection: bool,
+    allow-read-only-bytes: bool,
+    allowed-hosts: list<string>,
+  }
+
+  /// HTTP methods for L4-mediated, Host-injected authenticated egress.
+  enum egress-http-method {
+    get,
+    head,
+    post,
+    put,
+    patch,
+    delete,
+    options,
+  }
+
+  /// Secret header injection format applied exclusively inside the Host.
+  enum secret-header-format {
+    raw,
+    bearer-token,
+    basic-auth,
+  }
+
+  /// Non-secret HTTP header key/value pair.
+  record egress-header {
+    name: string,
+    value: list<u8>,
+  }
+
+  /// Bounded, Host-redacted HTTP response from authenticated egress.
+  record egress-response {
+    status: u16,
+    headers: list<egress-header>,
+    body: list<u8>,
+    truncated: bool,
+  }
+
+  /// Typed L4 capability IPC error categories (zero POSIX `errno` leakage).
+  enum ipc-error-code {
+    access-denied,
+    already-exists,
+    budget-exceeded,
+    cancelled,
+    conflict,
+    invalid-input,
+    is-directory,
+    not-directory,
+    not-empty,
+    not-found,
+    out-of-memory,
+    policy-denied,
+    quota-exceeded,
+    read-only,
+    stale-handle,
+    unsupported,
+    internal,
+  }
+
+  /// Structured L4 capability IPC error.
+  record ipc-error {
+    code: ipc-error-code,
+    message: string,
+  }
+
+  /// Typed L4-mediated patch-FS byte-stream capability (backs CPython `io`,
+  /// `importlib`, SQLite `sqlite3_vfs`, and Polars I/O without POSIX FDs).
+  resource fs-cap {
+    /// Query current byte-stream metadata and structured conflict flag.
+    stat: async func() -> result<fs-stat, ipc-error>;
+
+    /// Random-access byte-range read from the bound patch-FS stream.
+    read-range: async func(offset: u64, max-len: u64) -> result<list<u8>, ipc-error>;
+
+    /// Native Component Model 0.3 streaming read from `offset`.
+    read-stream: func(
+      offset: u64,
+      max-len: option<u64>,
+    ) -> tuple<stream<u8>, future<result<_, ipc-error>>>;
+
+    /// Apply exact byte-span splices atomically to the underlying channel.
+    splice: async func(
+      ops: list<fs-splice-op>,
+      commit-message: option<string>,
+    ) -> result<fs-patch-receipt, ipc-error>;
+
+    /// Append bytes atomically to the underlying byte stream.
+    append: async func(
+      data: list<u8>,
+      commit-message: option<string>,
+    ) -> result<fs-patch-receipt, ipc-error>;
+
+    /// Stream write into `fjall` FastCDC chunks via DuckDB byte-span vertices.
+    write-stream: func(
+      offset: u64,
+      replace-len: u64,
+      data: stream<u8>,
+      commit-message: option<string>,
+    ) -> future<result<fs-patch-receipt, ipc-error>>;
+
+    /// Resize the byte stream to `new-len` atomically.
+    truncate: async func(
+      new-len: u64,
+      commit-message: option<string>,
+    ) -> result<fs-patch-receipt, ipc-error>;
+  }
+
+  /// Typed L4-mediated output/display stream capability routed to Host `RedactionStream`.
+  resource stream-cap {
+    /// Write bounded bytes to the mediated stdout/stderr stream.
+    write: func(data: list<u8>) -> result<u64, ipc-error>;
+
+    /// Emit rich MIME display items for host terminal IPython / FastMCP.
+    emit-display: func(
+      items: list<display-item>,
+      transient-id: option<string>,
+    ) -> result<_, ipc-error>;
+
+    /// Flush buffered stream output to the Host.
+    flush: async func() -> result<_, ipc-error>;
+  }
+
+  /// Typed L4-mediated handle to a verified, dynamically mapped Wasm64 library bundle.
+  resource bundle-cap {
+    /// Inspect verified mapping geometry and exported symbol table.
+    info: func() -> bundle-mapping;
+
+    /// Lookup a relocated symbol in the shared user-space indirect function table.
+    lookup-symbol: func(name: string) -> option<bundle-symbol>;
+  }
+
+  /// Typed L4-mediated opaque secret capability (zero plaintext in user-space by default).
+  resource secret-cap {
+    /// Inspect non-sensitive secret policy metadata.
+    metadata: func() -> secret-info;
+
+    /// Perform a Host-mediated authenticated HTTP request injecting this secret
+    /// exclusively inside the Host (`secretspec 0.22`). Zero plaintext secret bytes
+    /// enter L4-OS or user-space linear memory.
+    authenticated-http: async func(
+      method: egress-http-method,
+      url: string,
+      header-name: string,
+      format: secret-header-format,
+      username: option<string>,
+      extra-headers: list<egress-header>,
+      body: option<list<u8>>,
+      timeout-ms: option<u64>,
+      max-response-bytes: u64,
+    ) -> result<egress-response, ipc-error>;
+
+    /// Explicit policy-gated read-only bytes opt-in (DENIED BY DEFAULT).
+    resolve-named-bytes-read-only: async func() -> result<list<u8>, ipc-error>;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. Allocator Arenas (Rust 1.102+ std::alloc::Allocator-backed quotas)
+  // ---------------------------------------------------------------------------
+
+  /// Create a quota-bounded allocator arena for a user-space subsystem.
+  create-arena: func(purpose: arena-purpose, limit-bytes: u64) -> result<arena-id, ipc-error>;
+
+  /// Allocate `byte-len` bytes aligned to `align` (power of two) within `arena`,
+  /// returning a 64-bit Wasm64 linear-memory byte offset.
+  arena-alloc: func(arena: arena-id, byte-len: u64, align: u64) -> result<u64, ipc-error>;
+
+  /// Release an allocation previously obtained from `arena-alloc`.
+  arena-dealloc: func(
+    arena: arena-id,
+    ptr: u64,
+    byte-len: u64,
+    align: u64,
+  ) -> result<_, ipc-error>;
+
+  /// Inspect live allocation counters for a specific arena.
+  arena-stats: func(arena: arena-id) -> result<arena-quota, ipc-error>;
+
+  /// List accounting snapshots for all active arenas (backs `parru:repl/session.telemetry`).
+  list-arenas: func() -> list<arena-quota>;
+
+  /// Reclaim an arena and return its quota to the L4-OS pool.
+  destroy-arena: func(arena: arena-id) -> result<_, ipc-error>;
+
+  // ---------------------------------------------------------------------------
+  // 2. Cooperative Task Scheduling (bridged to WASI 0.3.3 cooperative threading)
+  // ---------------------------------------------------------------------------
+
+  /// Return the active cooperative task identifier.
+  current-task: func() -> task-id;
+
+  /// Cooperatively yield execution back to the L4-OS WASI 0.3.3 scheduler so sibling
+  /// CPython threads, Polars/NumPy tasks, or Host cancellation can make progress.
+  yield-now: async func() -> result<_, ipc-error>;
+
+  /// Cooperatively park the current task until woken by `wake()`, `timeout-ns`
+  /// elapses, or a non-destructive cell interrupt arrives.
+  park: async func(timeout-ns: option<u64>) -> result<wake-reason, ipc-error>;
+
+  /// Mark a parked cooperative task runnable. Returns true if the task was parked.
+  wake: func(task: task-id) -> result<bool, ipc-error>;
+
+  /// Poll whether a non-destructive cell cancellation (`Ctrl+C` / epoch interrupt)
+  /// has been signalled for the active evaluation.
+  check-interrupt: func() -> bool;
+
+  /// Signal or clear the cooperative interrupt state (used by `session.cancel()`
+  /// to wake parked cooperative tasks cleanly with `wake-reason::interrupted`).
+  set-interrupt: func(interrupted: bool);
+
+  /// Count of currently live cooperative tasks managed by the L4-OS scheduler.
+  active-task-count: func() -> u32;
+
+  // ---------------------------------------------------------------------------
+  // 3. Patch-FS, Output Stream, Secret, Bundle, Clock & Random Capabilities
+  // ---------------------------------------------------------------------------
+
+  /// Bind the active channel token for subsequent patch-FS calls in this warm session.
+  bind-channel: async func(token: string) -> result<_, ipc-error>;
+
+  /// Lookup metadata for a channel-relative `byte-path`.
+  fs-lookup: async func(path: byte-path) -> result<fs-stat, ipc-error>;
+
+  /// Paginated directory listing under `path`. Returns `(entries, next-cursor)`.
+  fs-list: async func(
+    path: byte-path,
+    cursor: option<byte-path>,
+    limit: u32,
+  ) -> result<tuple<list<fs-entry>, option<byte-path>>, ipc-error>;
+
+  /// Open a capability-scoped `fs-cap` byte-stream handle.
+  fs-open: async func(
+    path: byte-path,
+    mode: access-mode,
+    create: bool,
+    exclusive: bool,
+  ) -> result<fs-cap, ipc-error>;
+
+  /// Create a directory namespace node in the active channel.
+  fs-create-dir: async func(
+    path: byte-path,
+    recursive: bool,
+  ) -> result<fs-patch-receipt, ipc-error>;
+
+  /// Remove a byte stream or directory in the active channel.
+  fs-remove: async func(
+    path: byte-path,
+    recursive: bool,
+  ) -> result<fs-patch-receipt, ipc-error>;
+
+  /// Atomically move/rename a path in the active channel.
+  fs-move: async func(
+    from-path: byte-path,
+    to-path: byte-path,
+  ) -> result<fs-patch-receipt, ipc-error>;
+
+  /// Inspect structured DuckDB conflict summaries across the active channel or prefix.
+  fs-conflicts: async func(
+    path-prefix: option<byte-path>,
+  ) -> result<list<fs-conflict-summary>, ipc-error>;
+
+  /// Acquire a bounded, Host-redacted stdout or stderr stream capability.
+  open-output: func(kind: output-kind) -> result<stream-cap, ipc-error>;
+
+  /// List policy-authorized secret metadata without exposing any secret bytes.
+  list-secrets: func() -> list<secret-info>;
+
+  /// Acquire an L4-mediated opaque `secret-cap` handle by logical name.
+  acquire-secret: func(name: string) -> result<secret-cap, ipc-error>;
+
+  /// List logical names of all content-addressed Wasm64 bundles allowlisted by the Host.
+  list-bundles: func() -> list<string>;
+
+  /// Request the L4-OS + Host to admit, verify (SHA-256), and map a dynamic Wasm64
+  /// bundle (`sqlite`, `numpy`, `scipy`, `polars`, ...) into shared user-space memory.
+  load-bundle: async func(
+    name: string,
+    expected-sha256: option<sha256-hex>,
+  ) -> result<bundle-cap, ipc-error>;
+
+  /// Read monotonic nanoseconds forwarded from `wasi:clocks/monotonic-clock@0.3.3`.
+  monotonic-now-ns: func() -> u64;
+
+  /// Read signed Unix nanoseconds forwarded from `wasi:clocks/system-clock@0.3.3`.
+  system-now-unix-ns: func() -> s64;
+
+  /// Obtain cryptographically-secure random bytes forwarded from `wasi:random/random@0.3.3`.
+  random-bytes: func(max-len: u64) -> result<list<u8>, ipc-error>;
+
+  /// Obtain a 128-bit hash-DoS seed forwarded from `wasi:random/insecure-seed@0.3.3`.
+  hash-seed: func() -> tuple<u64, u64>;
+}
+
+/// Shared Host -> Privileged L4-OS capability import set.
+///
+/// Contains ONLY:
+/// - Custom `parru:*@0.3.0` interfaces (`patchfs`, `secrets`, `bundles`, `runtime/io`)
+/// - Strictly non-POSIX WASI 0.3.3 primitives (`wasi:clocks`, `wasi:random`, plus
+///   Component Model 0.3 native async & cooperative threading Canonical ABI)
+///
+/// Strictly forbids `wasi:filesystem/*`, `wasi:cli/*`, and `wasi:sockets/*`.
+world host-imports {
+  import wasi:clocks/types@0.3.3;
+  import wasi:clocks/monotonic-clock@0.3.3;
+  import wasi:clocks/system-clock@0.3.3;
+
+  import wasi:random/random@0.3.3;
+  import wasi:random/insecure@0.3.3;
+  import wasi:random/insecure-seed@0.3.3;
+
+  import parru:patchfs/channel@0.3.0;
+  import parru:secrets/vault@0.3.0;
+  import parru:bundles/loader@0.3.0;
+  import parru:runtime/io@0.3.0;
+
+  import parru:net/http@0.3.0;
+  import parru:net/grpc@0.3.0;
+  import parru:host/callbacks@0.3.0;
+  import parru:bundles/dylink@0.3.0;
+  import parru:ffi/abi@0.3.0;
+}
+
+world kernel-world {
+  include host-imports;
+  export parru:repl/session@0.3.0;
+}
+
+world l4-os-component {
+  include host-imports;
+  export os;
+}
+
+world user-world {
+  import os;
+  export parru:repl/session@0.3.0;
+}

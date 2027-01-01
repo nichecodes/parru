@@ -1,0 +1,42 @@
+/.worktrees/
+.DS_Store
+# Cargo build outputs and caches.
+target/
+/.cache/
+# Canonical CPython guest component binary (reproducible from authenticated build).
+/guest/components/*.wasm
+# Python caches and local virtual environments.
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+# Compiled native PyO3 extensions and staged split-wheel binaries.
+/python/parru/src/parru/_native*.so
+*.abi3.so
+/python/parru/src/parru/_guest/
+/python/parru-duckdb-runtime/src/parru_duckdb_runtime/libduckdb.*
+/dist/
+/target/wheels/
+/target/wheel-staging/
+# ACL2 certification caches and compiled AOT/analysis binaries.
+*.cert
+*.cert.out
+*.fasl
+*.port
+*.cwasm
+*.npz
+._*
+
+# Local environment and credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+
+# Local guest build receipts
+/guest/cpython/provenance/phase-h-codecs.json
+/guest/cpython/provenance/scientific-python-bindings.json

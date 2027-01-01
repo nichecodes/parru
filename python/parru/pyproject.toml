@@ -1,0 +1,86 @@
+[build-system]
+requires = ["maturin==1.17.0"]
+build-backend = "maturin"
+
+[project]
+name = "parru"
+version = "0.1.0a1"
+description = "Embedded Wasm64 Python 3.15.3+ sandbox SDK, CLI, and optional MCP/Codex/Datasette adapters"
+readme = "README.md"
+requires-python = ">=3.15.3"
+classifiers = ["Development Status :: 3 - Alpha"]
+license = "Apache-2.0"
+dependencies = [
+    "pydantic==2.14.3",
+    "secretspec>=0.22.0",
+    "parru-duckdb-runtime==0.1.0a1",
+]
+
+[project.optional-dependencies]
+mcp = [
+    "fastmcp>=4.2.12",
+    "mcp>=2.4.1",
+]
+codex = [
+    "llm>=0.38",
+    "openai>=3.76.1",
+    "llm-openai-via-codex>=0.1a1",
+]
+datasette = [
+    "datasette==1.0a49",
+]
+
+[project.scripts]
+parru = "parru.__main__:main"
+parru-mcp = "parru.mcp_server:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
+    "pytest-timeout==2.4.0",
+    "ruff==0.17.7",
+    "ty==1.0.0",
+]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "../../Cargo.toml" },
+    { file = "../../Cargo.lock" },
+    { file = "../../crates/parru-py/Cargo.toml" },
+    { file = "../../crates/parru-py/build.rs" },
+    { file = "../../crates/parru-py/src/**/*.rs" },
+    { file = "../../crates/parru-runtime/Cargo.toml" },
+    { file = "../../crates/parru-runtime/src/**/*.rs" },
+    { file = "../../crates/parru-os/Cargo.toml" },
+    { file = "../../crates/parru-os/src/**/*.rs" },
+    { file = "../../crates/parru-l4os/Cargo.toml" },
+    { file = "../../crates/parru-l4os/src/**/*.rs" },
+    { file = "../../crates/parru-vm-alloc/Cargo.toml" },
+    { file = "../../crates/parru-vm-alloc/src/**/*.rs" },
+    { env = "DUCKDB_LIB_DIR" },
+    { env = "RUSTFLAGS" },
+    { env = "CARGO_ENCODED_RUSTFLAGS" },
+    { env = "PARRU_NATIVE_KEY" },
+]
+
+[tool.uv.sources]
+parru-duckdb-runtime = { workspace = true }
+
+[tool.maturin]
+manifest-path = "../../crates/parru-py/Cargo.toml"
+python-source = "src"
+module-name = "parru._native"
+bindings = "pyo3"
+features = ["extension-module"]
+editable-profile = "release"
+locked = true
+strip = true
+auditwheel = "skip"
+
+[tool.maturin.sbom]
+rust = false
+
+# Use the workspace pytest settings and live-result guard for full and package-only runs.

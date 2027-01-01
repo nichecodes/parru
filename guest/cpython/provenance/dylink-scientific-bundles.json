@@ -1,0 +1,996 @@
+{
+  "built_at_utc": "2026-12-28T23:51:38Z",
+  "compiler": "Ubuntu clang version 24.0.0 (++20261219082410+f11cb31a3155-1~exp1~20261219202423.2003)",
+  "cpython_version": "3.15.3",
+  "default_variant": "scalar",
+  "faer_used": false,
+  "fortran_files": 0,
+  "main_guest": {
+    "binary_kind": "component",
+    "continuation_instrumented": false,
+    "embedded_core_sha256": "dfb188500e4dcd5e3b628de92f8093162bdf2c0bcd3dc0975059f86077b9a711",
+    "export_count": 5108,
+    "isa_extensions": [],
+    "path": "target/wasm64-guest/parru-cpython-dyn.wasm",
+    "sha256": "18538f1f08e18ba591d77f6dc29be689655ee5eaf1d359fd510cd58070ab64da",
+    "size_bytes": 14648990,
+    "world": "parru:l4/kernel-world@0.3.0"
+  },
+  "main_guest_cont": {
+    "binary_kind": "component",
+    "continuation_instrumented": true,
+    "embedded_core_sha256": "79af406262bb3a6af0eb1c31de367bd5bcb971a11cb98e78968f81420a7474e8",
+    "export_count": 5108,
+    "isa_extensions": [],
+    "path": "target/wasm64-guest/parru-cpython-dyn-cont.wasm",
+    "sha256": "88299e9bf74060c0ebe750c83f770fe8daeec208a4bb0a5e5b23038744bc2925",
+    "size_bytes": 29292694,
+    "world": "parru:l4/kernel-world@0.3.0"
+  },
+  "numpy_version": "2.6.0rc1",
+  "schema": "parru.dylink-scientific-bundles.v1",
+  "scipy_version": "2.0.0rc1",
+  "variants": {
+    "scalar": {
+      "blas_lapack": {
+        "depends": [],
+        "export_count": 2029,
+        "extensions": [],
+        "import_count": 57,
+        "isa_extensions": [],
+        "name": "blas_lapack",
+        "site_zip": null,
+        "variant": "scalar",
+        "version": "openblas-0.3.34+semicolon-lapack",
+        "wasm_path": "target/wasm64-bundles/dylink/libparru_blas_lapack_scalar.wasm",
+        "wasm_sha256": "39d52cb15fde8060fc8b585a67f17ac2c68ef1a07d705db64c048e817af492da",
+        "wasm_size_bytes": 5414146
+      },
+      "numpy": {
+        "depends": [
+          "blas_lapack"
+        ],
+        "export_count": 19,
+        "extensions": [
+          [
+            "numpy._core._multiarray_umath",
+            "Parru_PyInit_numpy__core___multiarray_umath"
+          ],
+          [
+            "numpy.linalg.lapack_lite",
+            "Parru_PyInit_numpy_linalg_lapack_lite"
+          ],
+          [
+            "numpy.linalg._umath_linalg",
+            "Parru_PyInit_numpy_linalg__umath_linalg"
+          ],
+          [
+            "numpy.fft._pocketfft_umath",
+            "Parru_PyInit_numpy_fft__pocketfft_umath"
+          ],
+          [
+            "numpy.random._bounded_integers",
+            "Parru_PyInit_numpy_random__bounded_integers"
+          ],
+          [
+            "numpy.random._common",
+            "Parru_PyInit_numpy_random__common"
+          ],
+          [
+            "numpy.random._mt19937",
+            "Parru_PyInit_numpy_random__mt19937"
+          ],
+          [
+            "numpy.random._philox",
+            "Parru_PyInit_numpy_random__philox"
+          ],
+          [
+            "numpy.random._pcg64",
+            "Parru_PyInit_numpy_random__pcg64"
+          ],
+          [
+            "numpy.random._sfc64",
+            "Parru_PyInit_numpy_random__sfc64"
+          ],
+          [
+            "numpy.random.bit_generator",
+            "Parru_PyInit_numpy_random_bit_generator"
+          ],
+          [
+            "numpy.random._generator",
+            "Parru_PyInit_numpy_random__generator"
+          ],
+          [
+            "numpy.random.mtrand",
+            "Parru_PyInit_numpy_random_mtrand"
+          ]
+        ],
+        "import_count": 790,
+        "isa_extensions": [],
+        "name": "numpy",
+        "site_zip": {
+          "data_files": 24,
+          "mount_path": "/lib/site-packages/parru-numpy-site.zip",
+          "path": "target/wasm64-bundles/dylink/parru-numpy-site.zip",
+          "py_files": 188,
+          "sha256": "5eb8ccd001709331ebe5cb7a43b6113dfdda8b95467e9f19e9881b2881ca18fc",
+          "size_bytes": 2781621
+        },
+        "variant": "scalar",
+        "version": "2.6.0rc1",
+        "wasm_path": "target/wasm64-bundles/dylink/libparru_numpy_scalar.wasm",
+        "wasm_sha256": "2aea7a413343c7a6c501379f2808acb0733e6995563c0a5e26779b09aa84a4a4",
+        "wasm_size_bytes": 7459396
+      },
+      "scipy": {
+        "depends": [
+          "blas_lapack",
+          "numpy"
+        ],
+        "export_count": 92,
+        "extensions": [
+          [
+            "scipy._lib._ccallback_c",
+            "Parru_PyInit_scipy__lib__ccallback_c"
+          ],
+          [
+            "scipy._lib._fpumode",
+            "Parru_PyInit_scipy__lib__fpumode"
+          ],
+          [
+            "scipy._lib.messagestream",
+            "Parru_PyInit_scipy__lib_messagestream"
+          ],
+          [
+            "scipy._lib._uarray._uarray",
+            "Parru_PyInit_scipy__lib__uarray__uarray"
+          ],
+          [
+            "scipy.fft._duccfft.pyduccfft",
+            "Parru_PyInit_scipy_fft__duccfft_pyduccfft"
+          ],
+          [
+            "scipy.fftpack.convolve",
+            "Parru_PyInit_scipy_fftpack_convolve"
+          ],
+          [
+            "scipy.special._special_ufuncs",
+            "Parru_PyInit_scipy_special__special_ufuncs"
+          ],
+          [
+            "scipy.special._gufuncs",
+            "Parru_PyInit_scipy_special__gufuncs"
+          ],
+          [
+            "scipy.special._specfun",
+            "Parru_PyInit_scipy_special__specfun"
+          ],
+          [
+            "scipy.special._ufuncs",
+            "Parru_PyInit_scipy_special__ufuncs"
+          ],
+          [
+            "scipy.special._ufuncs_cxx",
+            "Parru_PyInit_scipy_special__ufuncs_cxx"
+          ],
+          [
+            "scipy.special._ellip_harm_2",
+            "Parru_PyInit_scipy_special__ellip_harm_2"
+          ],
+          [
+            "scipy.special.cython_special",
+            "Parru_PyInit_scipy_special_cython_special"
+          ],
+          [
+            "scipy.linalg._fblas",
+            "Parru_PyInit_scipy_linalg__fblas"
+          ],
+          [
+            "scipy.linalg._flapack",
+            "Parru_PyInit_scipy_linalg__flapack"
+          ],
+          [
+            "scipy.linalg._batched_linalg",
+            "Parru_PyInit_scipy_linalg__batched_linalg"
+          ],
+          [
+            "scipy.linalg._internal_matfuncs",
+            "Parru_PyInit_scipy_linalg__internal_matfuncs"
+          ],
+          [
+            "scipy.linalg._decomp_interpolative",
+            "Parru_PyInit_scipy_linalg__decomp_interpolative"
+          ],
+          [
+            "scipy.linalg._solve_toeplitz",
+            "Parru_PyInit_scipy_linalg__solve_toeplitz"
+          ],
+          [
+            "scipy.linalg._matfuncs_sqrtm_triu",
+            "Parru_PyInit_scipy_linalg__matfuncs_sqrtm_triu"
+          ],
+          [
+            "scipy.linalg.cython_blas",
+            "Parru_PyInit_scipy_linalg_cython_blas"
+          ],
+          [
+            "scipy.linalg.cython_lapack",
+            "Parru_PyInit_scipy_linalg_cython_lapack"
+          ],
+          [
+            "scipy.linalg._decomp_update",
+            "Parru_PyInit_scipy_linalg__decomp_update"
+          ],
+          [
+            "scipy.linalg._cythonized_array_utils",
+            "Parru_PyInit_scipy_linalg__cythonized_array_utils"
+          ],
+          [
+            "scipy.integrate._quadpack",
+            "Parru_PyInit_scipy_integrate__quadpack"
+          ],
+          [
+            "scipy.integrate._odepack",
+            "Parru_PyInit_scipy_integrate__odepack"
+          ],
+          [
+            "scipy.integrate._vode",
+            "Parru_PyInit_scipy_integrate__vode"
+          ],
+          [
+            "scipy.integrate._dop",
+            "Parru_PyInit_scipy_integrate__dop"
+          ],
+          [
+            "scipy.interpolate._interpnd",
+            "Parru_PyInit_scipy_interpolate__interpnd"
+          ],
+          [
+            "scipy.interpolate._ppoly",
+            "Parru_PyInit_scipy_interpolate__ppoly"
+          ],
+          [
+            "scipy.interpolate._rgi_cython",
+            "Parru_PyInit_scipy_interpolate__rgi_cython"
+          ],
+          [
+            "scipy.interpolate._dierckx",
+            "Parru_PyInit_scipy_interpolate__dierckx"
+          ],
+          [
+            "scipy.interpolate._fitpack",
+            "Parru_PyInit_scipy_interpolate__fitpack"
+          ],
+          [
+            "scipy.optimize._direct",
+            "Parru_PyInit_scipy_optimize__direct"
+          ],
+          [
+            "scipy.optimize._minpack",
+            "Parru_PyInit_scipy_optimize__minpack"
+          ],
+          [
+            "scipy.optimize._lsap",
+            "Parru_PyInit_scipy_optimize__lsap"
+          ],
+          [
+            "scipy.optimize._zeros",
+            "Parru_PyInit_scipy_optimize__zeros"
+          ],
+          [
+            "scipy.optimize._lbfgsb",
+            "Parru_PyInit_scipy_optimize__lbfgsb"
+          ],
+          [
+            "scipy.optimize._moduleTNC",
+            "Parru_PyInit_scipy_optimize__moduleTNC"
+          ],
+          [
+            "scipy.optimize._pava_pybind",
+            "Parru_PyInit_scipy_optimize__pava_pybind"
+          ],
+          [
+            "scipy.optimize._group_columns",
+            "Parru_PyInit_scipy_optimize__group_columns"
+          ],
+          [
+            "scipy.optimize._bglu_dense",
+            "Parru_PyInit_scipy_optimize__bglu_dense"
+          ],
+          [
+            "scipy.optimize._slsqplib",
+            "Parru_PyInit_scipy_optimize__slsqplib"
+          ],
+          [
+            "scipy.optimize._lsq.givens_elimination",
+            "Parru_PyInit_scipy_optimize__lsq_givens_elimination"
+          ],
+          [
+            "scipy.optimize._trlib._trlib",
+            "Parru_PyInit_scipy_optimize__trlib__trlib"
+          ],
+          [
+            "scipy.optimize.cython_optimize._zeros",
+            "Parru_PyInit_scipy_optimize_cython_optimize__zeros"
+          ],
+          [
+            "scipy.sparse._csparsetools",
+            "Parru_PyInit_scipy_sparse__csparsetools"
+          ],
+          [
+            "scipy.sparse._sparsetools",
+            "Parru_PyInit_scipy_sparse__sparsetools"
+          ],
+          [
+            "scipy.sparse.csgraph._flow",
+            "Parru_PyInit_scipy_sparse_csgraph__flow"
+          ],
+          [
+            "scipy.sparse.csgraph._matching",
+            "Parru_PyInit_scipy_sparse_csgraph__matching"
+          ],
+          [
+            "scipy.sparse.csgraph._min_spanning_tree",
+            "Parru_PyInit_scipy_sparse_csgraph__min_spanning_tree"
+          ],
+          [
+            "scipy.sparse.csgraph._reordering",
+            "Parru_PyInit_scipy_sparse_csgraph__reordering"
+          ],
+          [
+            "scipy.sparse.csgraph._tools",
+            "Parru_PyInit_scipy_sparse_csgraph__tools"
+          ],
+          [
+            "scipy.sparse.csgraph._shortest_path",
+            "Parru_PyInit_scipy_sparse_csgraph__shortest_path"
+          ],
+          [
+            "scipy.sparse.csgraph._traversal",
+            "Parru_PyInit_scipy_sparse_csgraph__traversal"
+          ],
+          [
+            "scipy.sparse.linalg._dsolve._superlu",
+            "Parru_PyInit_scipy_sparse_linalg__dsolve__superlu"
+          ],
+          [
+            "scipy.sparse.linalg._eigen.arpack._arpacklib",
+            "Parru_PyInit_scipy_sparse_linalg__eigen_arpack__arpacklib"
+          ],
+          [
+            "scipy.sparse.linalg._propack",
+            "Parru_PyInit_scipy_sparse_linalg__propack"
+          ],
+          [
+            "scipy.spatial._qhull",
+            "Parru_PyInit_scipy_spatial__qhull"
+          ],
+          [
+            "scipy.spatial._ckdtree",
+            "Parru_PyInit_scipy_spatial__ckdtree"
+          ],
+          [
+            "scipy.spatial._voronoi",
+            "Parru_PyInit_scipy_spatial__voronoi"
+          ],
+          [
+            "scipy.spatial.distance._distance_wrap",
+            "Parru_PyInit_scipy_spatial_distance__distance_wrap"
+          ],
+          [
+            "scipy.spatial.distance._hausdorff",
+            "Parru_PyInit_scipy_spatial_distance__hausdorff"
+          ],
+          [
+            "scipy.spatial.transform._rotation_cy",
+            "Parru_PyInit_scipy_spatial_transform__rotation_cy"
+          ],
+          [
+            "scipy.spatial.transform._rigid_transform_cy",
+            "Parru_PyInit_scipy_spatial_transform__rigid_transform_cy"
+          ],
+          [
+            "scipy.signal._sigtools",
+            "Parru_PyInit_scipy_signal__sigtools"
+          ],
+          [
+            "scipy.signal._max_len_seq_inner",
+            "Parru_PyInit_scipy_signal__max_len_seq_inner"
+          ],
+          [
+            "scipy.signal._peak_finding_utils",
+            "Parru_PyInit_scipy_signal__peak_finding_utils"
+          ],
+          [
+            "scipy.signal._sosfilt",
+            "Parru_PyInit_scipy_signal__sosfilt"
+          ],
+          [
+            "scipy.signal._upfirdn_apply",
+            "Parru_PyInit_scipy_signal__upfirdn_apply"
+          ],
+          [
+            "scipy.signal._spline",
+            "Parru_PyInit_scipy_signal__spline"
+          ],
+          [
+            "scipy.signal._fftconv",
+            "Parru_PyInit_scipy_signal__fftconv"
+          ],
+          [
+            "scipy.ndimage._nd_image",
+            "Parru_PyInit_scipy_ndimage__nd_image"
+          ],
+          [
+            "scipy.ndimage._ni_label",
+            "Parru_PyInit_scipy_ndimage__ni_label"
+          ],
+          [
+            "scipy.ndimage._rank_filter_1d",
+            "Parru_PyInit_scipy_ndimage__rank_filter_1d"
+          ],
+          [
+            "scipy.stats._stats",
+            "Parru_PyInit_scipy_stats__stats"
+          ],
+          [
+            "scipy.stats._ansari_swilk_statistics",
+            "Parru_PyInit_scipy_stats__ansari_swilk_statistics"
+          ],
+          [
+            "scipy.stats._sobol",
+            "Parru_PyInit_scipy_stats__sobol"
+          ],
+          [
+            "scipy.stats._qmc_cy",
+            "Parru_PyInit_scipy_stats__qmc_cy"
+          ],
+          [
+            "scipy.stats._biasedurn",
+            "Parru_PyInit_scipy_stats__biasedurn"
+          ],
+          [
+            "scipy.stats._qmvnt_cy",
+            "Parru_PyInit_scipy_stats__qmvnt_cy"
+          ],
+          [
+            "scipy.stats._levy_stable.levyst",
+            "Parru_PyInit_scipy_stats__levy_stable_levyst"
+          ],
+          [
+            "scipy.stats._rcont.rcont",
+            "Parru_PyInit_scipy_stats__rcont_rcont"
+          ],
+          [
+            "scipy.stats._unuran.unuran_wrapper",
+            "Parru_PyInit_scipy_stats__unuran_unuran_wrapper"
+          ],
+          [
+            "scipy.cluster.hierarchy._hierarchy",
+            "Parru_PyInit_scipy_cluster_hierarchy__hierarchy"
+          ],
+          [
+            "scipy.cluster.hierarchy._optimal_leaf_ordering",
+            "Parru_PyInit_scipy_cluster_hierarchy__optimal_leaf_ordering"
+          ],
+          [
+            "scipy.cluster.vq._vq",
+            "Parru_PyInit_scipy_cluster_vq__vq"
+          ],
+          [
+            "scipy.io.matlab._streams",
+            "Parru_PyInit_scipy_io_matlab__streams"
+          ],
+          [
+            "scipy.io.matlab._mio_utils",
+            "Parru_PyInit_scipy_io_matlab__mio_utils"
+          ],
+          [
+            "scipy.io.matlab._mio5_utils",
+            "Parru_PyInit_scipy_io_matlab__mio5_utils"
+          ]
+        ],
+        "import_count": 2559,
+        "isa_extensions": [],
+        "name": "scipy",
+        "site_zip": {
+          "data_files": 55,
+          "mount_path": "/lib/site-packages/parru-scipy-site.zip",
+          "path": "target/wasm64-bundles/dylink/parru-scipy-site.zip",
+          "py_files": 497,
+          "sha256": "499bcf3608b2351c1ca84d73dab694a1b117e5731c4c879b4dbd6ffd3a7ccd0c",
+          "size_bytes": 9251267
+        },
+        "variant": "scalar",
+        "version": "2.0.0rc1",
+        "wasm_path": "target/wasm64-bundles/dylink/libparru_scipy_scalar.wasm",
+        "wasm_sha256": "0107d9e7a4a83e135f4b62aadca8efed4d4fa6c22093f674f04f49bc349d02d6",
+        "wasm_size_bytes": 30166059
+      }
+    },
+    "simd128": {
+      "blas_lapack": {
+        "depends": [],
+        "export_count": 2029,
+        "extensions": [],
+        "import_count": 58,
+        "isa_extensions": [
+          "simd128"
+        ],
+        "name": "blas_lapack",
+        "site_zip": null,
+        "variant": "simd128",
+        "version": "openblas-0.3.34+semicolon-lapack",
+        "wasm_path": "target/wasm64-bundles/dylink/libparru_blas_lapack_simd128.wasm",
+        "wasm_sha256": "ea7daed2b76f195ec873cf67e9ed7f265ea04cf8b3c4f671fde10ae66ba00e18",
+        "wasm_size_bytes": 5663009
+      },
+      "numpy": {
+        "depends": [
+          "blas_lapack"
+        ],
+        "export_count": 19,
+        "extensions": [
+          [
+            "numpy._core._multiarray_umath",
+            "Parru_PyInit_numpy__core___multiarray_umath"
+          ],
+          [
+            "numpy.linalg.lapack_lite",
+            "Parru_PyInit_numpy_linalg_lapack_lite"
+          ],
+          [
+            "numpy.linalg._umath_linalg",
+            "Parru_PyInit_numpy_linalg__umath_linalg"
+          ],
+          [
+            "numpy.fft._pocketfft_umath",
+            "Parru_PyInit_numpy_fft__pocketfft_umath"
+          ],
+          [
+            "numpy.random._bounded_integers",
+            "Parru_PyInit_numpy_random__bounded_integers"
+          ],
+          [
+            "numpy.random._common",
+            "Parru_PyInit_numpy_random__common"
+          ],
+          [
+            "numpy.random._mt19937",
+            "Parru_PyInit_numpy_random__mt19937"
+          ],
+          [
+            "numpy.random._philox",
+            "Parru_PyInit_numpy_random__philox"
+          ],
+          [
+            "numpy.random._pcg64",
+            "Parru_PyInit_numpy_random__pcg64"
+          ],
+          [
+            "numpy.random._sfc64",
+            "Parru_PyInit_numpy_random__sfc64"
+          ],
+          [
+            "numpy.random.bit_generator",
+            "Parru_PyInit_numpy_random_bit_generator"
+          ],
+          [
+            "numpy.random._generator",
+            "Parru_PyInit_numpy_random__generator"
+          ],
+          [
+            "numpy.random.mtrand",
+            "Parru_PyInit_numpy_random_mtrand"
+          ]
+        ],
+        "import_count": 790,
+        "isa_extensions": [
+          "simd128"
+        ],
+        "name": "numpy",
+        "site_zip": {
+          "data_files": 24,
+          "mount_path": "/lib/site-packages/parru-numpy-site.zip",
+          "path": "target/wasm64-bundles/dylink/parru-numpy-site.zip",
+          "py_files": 188,
+          "sha256": "5eb8ccd001709331ebe5cb7a43b6113dfdda8b95467e9f19e9881b2881ca18fc",
+          "size_bytes": 2781621
+        },
+        "variant": "simd128",
+        "version": "2.6.0rc1",
+        "wasm_path": "target/wasm64-bundles/dylink/libparru_numpy_simd128.wasm",
+        "wasm_sha256": "2b042ff2fe64d4692dc88918457c935f4e2d06343a02b7558987ad24a41a0fde",
+        "wasm_size_bytes": 7754188
+      },
+      "scipy": {
+        "depends": [
+          "blas_lapack",
+          "numpy"
+        ],
+        "export_count": 92,
+        "extensions": [
+          [
+            "scipy._lib._ccallback_c",
+            "Parru_PyInit_scipy__lib__ccallback_c"
+          ],
+          [
+            "scipy._lib._fpumode",
+            "Parru_PyInit_scipy__lib__fpumode"
+          ],
+          [
+            "scipy._lib.messagestream",
+            "Parru_PyInit_scipy__lib_messagestream"
+          ],
+          [
+            "scipy._lib._uarray._uarray",
+            "Parru_PyInit_scipy__lib__uarray__uarray"
+          ],
+          [
+            "scipy.fft._duccfft.pyduccfft",
+            "Parru_PyInit_scipy_fft__duccfft_pyduccfft"
+          ],
+          [
+            "scipy.fftpack.convolve",
+            "Parru_PyInit_scipy_fftpack_convolve"
+          ],
+          [
+            "scipy.special._special_ufuncs",
+            "Parru_PyInit_scipy_special__special_ufuncs"
+          ],
+          [
+            "scipy.special._gufuncs",
+            "Parru_PyInit_scipy_special__gufuncs"
+          ],
+          [
+            "scipy.special._specfun",
+            "Parru_PyInit_scipy_special__specfun"
+          ],
+          [
+            "scipy.special._ufuncs",
+            "Parru_PyInit_scipy_special__ufuncs"
+          ],
+          [
+            "scipy.special._ufuncs_cxx",
+            "Parru_PyInit_scipy_special__ufuncs_cxx"
+          ],
+          [
+            "scipy.special._ellip_harm_2",
+            "Parru_PyInit_scipy_special__ellip_harm_2"
+          ],
+          [
+            "scipy.special.cython_special",
+            "Parru_PyInit_scipy_special_cython_special"
+          ],
+          [
+            "scipy.linalg._fblas",
+            "Parru_PyInit_scipy_linalg__fblas"
+          ],
+          [
+            "scipy.linalg._flapack",
+            "Parru_PyInit_scipy_linalg__flapack"
+          ],
+          [
+            "scipy.linalg._batched_linalg",
+            "Parru_PyInit_scipy_linalg__batched_linalg"
+          ],
+          [
+            "scipy.linalg._internal_matfuncs",
+            "Parru_PyInit_scipy_linalg__internal_matfuncs"
+          ],
+          [
+            "scipy.linalg._decomp_interpolative",
+            "Parru_PyInit_scipy_linalg__decomp_interpolative"
+          ],
+          [
+            "scipy.linalg._solve_toeplitz",
+            "Parru_PyInit_scipy_linalg__solve_toeplitz"
+          ],
+          [
+            "scipy.linalg._matfuncs_sqrtm_triu",
+            "Parru_PyInit_scipy_linalg__matfuncs_sqrtm_triu"
+          ],
+          [
+            "scipy.linalg.cython_blas",
+            "Parru_PyInit_scipy_linalg_cython_blas"
+          ],
+          [
+            "scipy.linalg.cython_lapack",
+            "Parru_PyInit_scipy_linalg_cython_lapack"
+          ],
+          [
+            "scipy.linalg._decomp_update",
+            "Parru_PyInit_scipy_linalg__decomp_update"
+          ],
+          [
+            "scipy.linalg._cythonized_array_utils",
+            "Parru_PyInit_scipy_linalg__cythonized_array_utils"
+          ],
+          [
+            "scipy.integrate._quadpack",
+            "Parru_PyInit_scipy_integrate__quadpack"
+          ],
+          [
+            "scipy.integrate._odepack",
+            "Parru_PyInit_scipy_integrate__odepack"
+          ],
+          [
+            "scipy.integrate._vode",
+            "Parru_PyInit_scipy_integrate__vode"
+          ],
+          [
+            "scipy.integrate._dop",
+            "Parru_PyInit_scipy_integrate__dop"
+          ],
+          [
+            "scipy.interpolate._interpnd",
+            "Parru_PyInit_scipy_interpolate__interpnd"
+          ],
+          [
+            "scipy.interpolate._ppoly",
+            "Parru_PyInit_scipy_interpolate__ppoly"
+          ],
+          [
+            "scipy.interpolate._rgi_cython",
+            "Parru_PyInit_scipy_interpolate__rgi_cython"
+          ],
+          [
+            "scipy.interpolate._dierckx",
+            "Parru_PyInit_scipy_interpolate__dierckx"
+          ],
+          [
+            "scipy.interpolate._fitpack",
+            "Parru_PyInit_scipy_interpolate__fitpack"
+          ],
+          [
+            "scipy.optimize._direct",
+            "Parru_PyInit_scipy_optimize__direct"
+          ],
+          [
+            "scipy.optimize._minpack",
+            "Parru_PyInit_scipy_optimize__minpack"
+          ],
+          [
+            "scipy.optimize._lsap",
+            "Parru_PyInit_scipy_optimize__lsap"
+          ],
+          [
+            "scipy.optimize._zeros",
+            "Parru_PyInit_scipy_optimize__zeros"
+          ],
+          [
+            "scipy.optimize._lbfgsb",
+            "Parru_PyInit_scipy_optimize__lbfgsb"
+          ],
+          [
+            "scipy.optimize._moduleTNC",
+            "Parru_PyInit_scipy_optimize__moduleTNC"
+          ],
+          [
+            "scipy.optimize._pava_pybind",
+            "Parru_PyInit_scipy_optimize__pava_pybind"
+          ],
+          [
+            "scipy.optimize._group_columns",
+            "Parru_PyInit_scipy_optimize__group_columns"
+          ],
+          [
+            "scipy.optimize._bglu_dense",
+            "Parru_PyInit_scipy_optimize__bglu_dense"
+          ],
+          [
+            "scipy.optimize._slsqplib",
+            "Parru_PyInit_scipy_optimize__slsqplib"
+          ],
+          [
+            "scipy.optimize._lsq.givens_elimination",
+            "Parru_PyInit_scipy_optimize__lsq_givens_elimination"
+          ],
+          [
+            "scipy.optimize._trlib._trlib",
+            "Parru_PyInit_scipy_optimize__trlib__trlib"
+          ],
+          [
+            "scipy.optimize.cython_optimize._zeros",
+            "Parru_PyInit_scipy_optimize_cython_optimize__zeros"
+          ],
+          [
+            "scipy.sparse._csparsetools",
+            "Parru_PyInit_scipy_sparse__csparsetools"
+          ],
+          [
+            "scipy.sparse._sparsetools",
+            "Parru_PyInit_scipy_sparse__sparsetools"
+          ],
+          [
+            "scipy.sparse.csgraph._flow",
+            "Parru_PyInit_scipy_sparse_csgraph__flow"
+          ],
+          [
+            "scipy.sparse.csgraph._matching",
+            "Parru_PyInit_scipy_sparse_csgraph__matching"
+          ],
+          [
+            "scipy.sparse.csgraph._min_spanning_tree",
+            "Parru_PyInit_scipy_sparse_csgraph__min_spanning_tree"
+          ],
+          [
+            "scipy.sparse.csgraph._reordering",
+            "Parru_PyInit_scipy_sparse_csgraph__reordering"
+          ],
+          [
+            "scipy.sparse.csgraph._tools",
+            "Parru_PyInit_scipy_sparse_csgraph__tools"
+          ],
+          [
+            "scipy.sparse.csgraph._shortest_path",
+            "Parru_PyInit_scipy_sparse_csgraph__shortest_path"
+          ],
+          [
+            "scipy.sparse.csgraph._traversal",
+            "Parru_PyInit_scipy_sparse_csgraph__traversal"
+          ],
+          [
+            "scipy.sparse.linalg._dsolve._superlu",
+            "Parru_PyInit_scipy_sparse_linalg__dsolve__superlu"
+          ],
+          [
+            "scipy.sparse.linalg._eigen.arpack._arpacklib",
+            "Parru_PyInit_scipy_sparse_linalg__eigen_arpack__arpacklib"
+          ],
+          [
+            "scipy.sparse.linalg._propack",
+            "Parru_PyInit_scipy_sparse_linalg__propack"
+          ],
+          [
+            "scipy.spatial._qhull",
+            "Parru_PyInit_scipy_spatial__qhull"
+          ],
+          [
+            "scipy.spatial._ckdtree",
+            "Parru_PyInit_scipy_spatial__ckdtree"
+          ],
+          [
+            "scipy.spatial._voronoi",
+            "Parru_PyInit_scipy_spatial__voronoi"
+          ],
+          [
+            "scipy.spatial.distance._distance_wrap",
+            "Parru_PyInit_scipy_spatial_distance__distance_wrap"
+          ],
+          [
+            "scipy.spatial.distance._hausdorff",
+            "Parru_PyInit_scipy_spatial_distance__hausdorff"
+          ],
+          [
+            "scipy.spatial.transform._rotation_cy",
+            "Parru_PyInit_scipy_spatial_transform__rotation_cy"
+          ],
+          [
+            "scipy.spatial.transform._rigid_transform_cy",
+            "Parru_PyInit_scipy_spatial_transform__rigid_transform_cy"
+          ],
+          [
+            "scipy.signal._sigtools",
+            "Parru_PyInit_scipy_signal__sigtools"
+          ],
+          [
+            "scipy.signal._max_len_seq_inner",
+            "Parru_PyInit_scipy_signal__max_len_seq_inner"
+          ],
+          [
+            "scipy.signal._peak_finding_utils",
+            "Parru_PyInit_scipy_signal__peak_finding_utils"
+          ],
+          [
+            "scipy.signal._sosfilt",
+            "Parru_PyInit_scipy_signal__sosfilt"
+          ],
+          [
+            "scipy.signal._upfirdn_apply",
+            "Parru_PyInit_scipy_signal__upfirdn_apply"
+          ],
+          [
+            "scipy.signal._spline",
+            "Parru_PyInit_scipy_signal__spline"
+          ],
+          [
+            "scipy.signal._fftconv",
+            "Parru_PyInit_scipy_signal__fftconv"
+          ],
+          [
+            "scipy.ndimage._nd_image",
+            "Parru_PyInit_scipy_ndimage__nd_image"
+          ],
+          [
+            "scipy.ndimage._ni_label",
+            "Parru_PyInit_scipy_ndimage__ni_label"
+          ],
+          [
+            "scipy.ndimage._rank_filter_1d",
+            "Parru_PyInit_scipy_ndimage__rank_filter_1d"
+          ],
+          [
+            "scipy.stats._stats",
+            "Parru_PyInit_scipy_stats__stats"
+          ],
+          [
+            "scipy.stats._ansari_swilk_statistics",
+            "Parru_PyInit_scipy_stats__ansari_swilk_statistics"
+          ],
+          [
+            "scipy.stats._sobol",
+            "Parru_PyInit_scipy_stats__sobol"
+          ],
+          [
+            "scipy.stats._qmc_cy",
+            "Parru_PyInit_scipy_stats__qmc_cy"
+          ],
+          [
+            "scipy.stats._biasedurn",
+            "Parru_PyInit_scipy_stats__biasedurn"
+          ],
+          [
+            "scipy.stats._qmvnt_cy",
+            "Parru_PyInit_scipy_stats__qmvnt_cy"
+          ],
+          [
+            "scipy.stats._levy_stable.levyst",
+            "Parru_PyInit_scipy_stats__levy_stable_levyst"
+          ],
+          [
+            "scipy.stats._rcont.rcont",
+            "Parru_PyInit_scipy_stats__rcont_rcont"
+          ],
+          [
+            "scipy.stats._unuran.unuran_wrapper",
+            "Parru_PyInit_scipy_stats__unuran_unuran_wrapper"
+          ],
+          [
+            "scipy.cluster.hierarchy._hierarchy",
+            "Parru_PyInit_scipy_cluster_hierarchy__hierarchy"
+          ],
+          [
+            "scipy.cluster.hierarchy._optimal_leaf_ordering",
+            "Parru_PyInit_scipy_cluster_hierarchy__optimal_leaf_ordering"
+          ],
+          [
+            "scipy.cluster.vq._vq",
+            "Parru_PyInit_scipy_cluster_vq__vq"
+          ],
+          [
+            "scipy.io.matlab._streams",
+            "Parru_PyInit_scipy_io_matlab__streams"
+          ],
+          [
+            "scipy.io.matlab._mio_utils",
+            "Parru_PyInit_scipy_io_matlab__mio_utils"
+          ],
+          [
+            "scipy.io.matlab._mio5_utils",
+            "Parru_PyInit_scipy_io_matlab__mio5_utils"
+          ]
+        ],
+        "import_count": 2559,
+        "isa_extensions": [
+          "simd128"
+        ],
+        "name": "scipy",
+        "site_zip": {
+          "data_files": 55,
+          "mount_path": "/lib/site-packages/parru-scipy-site.zip",
+          "path": "target/wasm64-bundles/dylink/parru-scipy-site.zip",
+          "py_files": 497,
+          "sha256": "499bcf3608b2351c1ca84d73dab694a1b117e5731c4c879b4dbd6ffd3a7ccd0c",
+          "size_bytes": 9251267
+        },
+        "variant": "simd128",
+        "version": "2.0.0rc1",
+        "wasm_path": "target/wasm64-bundles/dylink/libparru_scipy_simd128.wasm",
+        "wasm_sha256": "20a419f9aab3a39a242dc51944a232d2a5a4d5c9d41e67958a21ca402571ea22",
+        "wasm_size_bytes": 30671633
+      }
+    }
+  },
+  "wasi_libc_present": false
+}
